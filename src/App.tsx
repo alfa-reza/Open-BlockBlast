@@ -1,10 +1,11 @@
-import React, { Component, useEffect } from 'react';
-import { GameOverDialog, SettingsDialog } from './components/Dialogs';
+import React, { Component, useEffect, useRef, useState } from 'react';
+import { GameOverDialog, SettingsDialog, SkinGalleryDialog } from './components/Dialogs';
 import { PerfHud } from './components/PerfHud';
 import { hasLegalPlacement } from './core/board';
 import { SHAPES_BY_ID } from './core/shapes';
 import { STORAGE_KEYS } from './storage';
-import { THEME_PALETTES } from './ui/renderer';
+import { MOTION } from './ui/motion';
+import { SKINS_BY_ID } from './ui/skins';
 import { useGameController } from './useGameController';
 
 const FOCUS_RING =
@@ -55,8 +56,25 @@ class GameErrorBoundary extends Component<{ readonly children: React.ReactNode }
 function OpenBlockBlastGame(): React.JSX.Element {
   const g = useGameController();
   const { gameState, settings, layout, selection } = g;
-  const theme = THEME_PALETTES[settings.palette];
+  const theme = SKINS_BY_ID[settings.palette];
   const comboGrace = Math.max(0, 3 - gameState.comboMissCount);
+  const [skinsOpen, setSkinsOpen] = useState(false);
+
+  // Combo reset: keep the chip mounted briefly so it can fade out instead of vanishing.
+  const [fadingCombo, setFadingCombo] = useState(0);
+  const prevComboRef = useRef(gameState.combo);
+  useEffect(() => {
+    const prev = prevComboRef.current;
+    prevComboRef.current = gameState.combo;
+    if (prev > 0 && gameState.combo === 0) {
+      setFadingCombo(prev);
+      const id = window.setTimeout(() => setFadingCombo(0), MOTION.comboReset);
+      return () => window.clearTimeout(id);
+    }
+    if (gameState.combo > 0) setFadingCombo(0);
+    return undefined;
+  }, [gameState.combo]);
+  const chipCombo = gameState.combo >= 1 ? gameState.combo : fadingCombo;
   const hasLiveProgress =
     !gameState.isGameOver && (gameState.moveCount > 0 || gameState.score > 0);
 
@@ -68,7 +86,7 @@ function OpenBlockBlastGame(): React.JSX.Element {
   return (
     <div
       data-reduced-motion={g.reducedMotion ? 'true' : 'false'}
-      style={{ backgroundColor: theme.appBg }}
+      style={{ backgroundColor: theme.appBg, color: theme.hudText }}
       className="safe-shell app-shell relative h-full w-full overflow-hidden"
     >
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -95,7 +113,10 @@ function OpenBlockBlastGame(): React.JSX.Element {
             />
             <rect x="2.5" y="20" width="23" height="2.6" rx="1.3" fill="#EAB308" />
           </svg>
-          <span className="tabular-nums-strict text-xl font-extrabold tracking-tight text-[#FFD05A] sm:text-2xl">
+          <span
+            style={{ color: theme.hudBest }}
+            className="tabular-nums-strict text-xl font-extrabold tracking-tight sm:text-2xl"
+          >
             {gameState.bestScore}
           </span>
         </div>
@@ -107,7 +128,8 @@ function OpenBlockBlastGame(): React.JSX.Element {
           aria-label="Settings"
           aria-haspopup="dialog"
           aria-expanded={g.settingsOpen}
-          className={`press flex h-12 w-12 items-center justify-center rounded-full text-[#DCE6FF] hover:bg-white/10 ${FOCUS_RING}`}
+          style={{ color: theme.hudText }}
+          className={`press flex h-12 w-12 items-center justify-center rounded-full hover:bg-white/10 ${FOCUS_RING}`}
         >
           <svg
             viewBox="0 0 24 24"
@@ -136,17 +158,19 @@ function OpenBlockBlastGame(): React.JSX.Element {
       >
         <span className="sr-only">{gameState.score}</span>
         <div
+          key={g.recordAnimSeq}
           ref={g.scoreRef}
           aria-hidden="true"
-          className="tabular-nums-strict h-[50px] text-[2.9rem] leading-[50px] font-black tracking-tight text-[#F4F7FF]"
+          style={{ color: theme.hudText }}
+          className={`tabular-nums-strict h-[50px] text-[2.9rem] leading-[50px] font-black tracking-tight ${g.recordAnimSeq > 0 ? 'score-record' : ''}`}
         />
         <div className="flex h-7 items-center justify-center">
-          {gameState.combo >= 1 && (
+          {chipCombo >= 1 && (
             <div
-              className="flex items-center gap-2 rounded-full border border-[#84E1FF]/25 bg-[#192244]/75 px-2.5 py-0.5 text-xs font-bold text-[#84E1FF]"
+              className={`flex items-center gap-2 rounded-full border border-[#84E1FF]/25 bg-[#192244]/75 px-2.5 py-0.5 text-xs font-bold text-[#84E1FF] ${gameState.combo === 0 ? 'combo-fade-out' : ''}`}
               title={`${comboGrace} placement${comboGrace === 1 ? '' : 's'} left to clear a line and keep the combo`}
             >
-              <span>COMBO ×{gameState.combo}</span>
+              <span>COMBO ×{chipCombo}</span>
               <span className="flex items-center gap-1" aria-hidden="true">
                 {[0, 1, 2].map((seg) => (
                   <span
@@ -241,6 +265,21 @@ function OpenBlockBlastGame(): React.JSX.Element {
           onClose={g.closeSettings}
           onNewGame={g.startFreshRun}
           onAudioGesture={g.unlockAudio}
+          onOpenSkins={() => {
+            g.closeSettings();
+            setSkinsOpen(true);
+          }}
+        />
+      )}
+
+      {skinsOpen && (
+        <SkinGalleryDialog
+          settings={settings}
+          onChange={g.updateSettings}
+          onClose={() => {
+            setSkinsOpen(false);
+            requestAnimationFrame(() => g.settingsBtnRef.current?.focus());
+          }}
         />
       )}
 

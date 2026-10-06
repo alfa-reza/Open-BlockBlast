@@ -10,6 +10,7 @@ import {
   type TraySlot,
   type TrayTuple,
 } from './core/types';
+import { isSkinId, type ColorPaletteId } from './ui/skins';
 
 export const SAVE_SCHEMA_VERSION = 1 as const;
 
@@ -21,7 +22,7 @@ export const STORAGE_KEYS = {
 
 export type ReducedMotionPreference = 'system' | 'on' | 'off';
 export type TouchLiftPreset = 'compact' | 'standard' | 'high';
-export type ColorPaletteId = 'classic' | 'vivid';
+export type { ColorPaletteId } from './ui/skins';
 
 export interface UserSettings {
   readonly soundEnabled: boolean;
@@ -32,6 +33,8 @@ export interface UserSettings {
   readonly reducedMotion: ReducedMotionPreference;
   readonly touchLift: TouchLiftPreset;
   readonly palette: ColorPaletteId;
+  /** Presentation only: pick a different skin when a new run starts. Never touches game RNG. */
+  readonly randomSkinOnNewGame: boolean;
   readonly perfOverlay: boolean;
 }
 
@@ -44,6 +47,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reducedMotion: 'system',
   touchLift: 'standard',
   palette: 'classic',
+  randomSkinOnNewGame: false,
   perfOverlay: false,
 };
 
@@ -305,10 +309,8 @@ export function parseSettings(rawJson: string | null): UserSettings {
       s.touchLift === 'compact' || s.touchLift === 'standard' || s.touchLift === 'high'
         ? s.touchLift
         : DEFAULT_SETTINGS.touchLift;
-    const palette: ColorPaletteId =
-      s.palette === 'classic' || s.palette === 'vivid'
-        ? s.palette
-        : DEFAULT_SETTINGS.palette;
+    // Unknown or removed skin IDs fall back to Classic; every other setting is kept.
+    const palette: ColorPaletteId = isSkinId(s.palette) ? s.palette : DEFAULT_SETTINGS.palette;
 
     return {
       soundEnabled:
@@ -328,6 +330,7 @@ export function parseSettings(rawJson: string | null): UserSettings {
       reducedMotion,
       touchLift,
       palette,
+      randomSkinOnNewGame: s.randomSkinOnNewGame === true,
       perfOverlay: s.perfOverlay === true,
     };
   } catch {

@@ -193,3 +193,38 @@ input[type="range"].touch-range {
     gap: 4px;
   }
 }
+
+/* Record: the score glows briefly (paint-only text-shadow; fixed box, no reflow). */
+@keyframes scoreRecordGlow {
+  0% {
+    text-shadow: 0 0 0 rgba(255, 208, 90, 0);
+  }
+  35% {
+    text-shadow: 0 0 18px rgba(255, 208, 90, 0.95), 0 0 2px rgba(255, 255, 255, 0.9);
+  }
+  100% {
+    text-shadow: 0 0 0 rgba(255, 208, 90, 0);
+  }
+}
+
+.score-record {
+  animation: scoreRecordGlow var(--dur-record) var(--ease-standard);
+}
+
+/* Combo reset: the small indicator fades (opacity only). */
+@keyframes comboFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.combo-fade-out {
+  animation: comboFadeOut 160ms var(--ease-exit) both;
+}
+
+[data-reduced-motion="true"] .score-record {
+  animation: none;
+}

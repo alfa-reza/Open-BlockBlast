@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { GameState } from '../core/types';
+import {
+  SKINS,
+  SKINS_BY_ID,
+  getSkinThumbnail,
+  pickRandomSkin,
+  type ColorPaletteId,
+} from '../ui/skins';
 import type {
-  ColorPaletteId,
   ReducedMotionPreference,
   TouchLiftPreset,
   UserSettings,
@@ -157,6 +163,7 @@ export interface SettingsDialogProps {
   readonly onClose: () => void;
   readonly onNewGame: () => void;
   readonly onAudioGesture: () => void;
+  readonly onOpenSkins: () => void;
 }
 
 export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element {
@@ -285,15 +292,28 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element {
               ]}
               onSelect={(id) => onChange({ touchLift: id })}
             />
-            <Segmented<ColorPaletteId>
-              label="Color palette"
-              value={settings.palette}
-              options={[
-                { id: 'classic', label: 'Classic' },
-                { id: 'vivid', label: 'Vivid' },
-              ]}
-              onSelect={(id) => onChange({ palette: id })}
-            />
+            <button
+              type="button"
+              onClick={props.onOpenSkins}
+              aria-haspopup="dialog"
+              className={`press flex min-h-[56px] w-full items-center gap-3 rounded-xl bg-[#253159] px-3.5 text-left ${FOCUS_RING}`}
+            >
+              <img
+                src={getSkinThumbnail(settings.palette, 56, 40, Math.min(2, window.devicePixelRatio || 1))}
+                alt=""
+                width={56}
+                height={40}
+                className="h-10 w-14 shrink-0 rounded-md"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold">Skins</span>
+                <span className="block truncate text-xs text-[#AEBEE8]">
+                  {SKINS_BY_ID[settings.palette].name}
+                  {settings.randomSkinOnNewGame ? ' · random on new game' : ''}
+                </span>
+              </span>
+              <span aria-hidden="true" className="text-lg text-[#AEBEE8]">›</span>
+            </button>
             <SwitchRow
               label="Performance overlay"
               hint="Live frame, input and generation timings"
@@ -383,6 +403,119 @@ export function GameOverDialog(props: GameOverDialogProps): React.JSX.Element {
         >
           View Final Board
         </button>
+      </div>
+    </div>
+  );
+}
+
+export interface SkinGalleryDialogProps {
+  readonly settings: UserSettings;
+  readonly onChange: (patch: Partial<UserSettings>) => void;
+  readonly onClose: () => void;
+}
+
+/**
+ * Skin gallery: every skin is free and applies instantly (the live board behind the dimmed
+ * backdrop is the preview). Presentation only: choosing a skin never touches game state.
+ */
+export function SkinGalleryDialog(props: SkinGalleryDialogProps): React.JSX.Element {
+  const { settings, onChange } = props;
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useModalKeys(panelRef, props.onClose);
+  const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+  const [thumbW, thumbH] = [104, 76];
+
+  const choose = (id: ColorPaletteId): void => {
+    // A deliberate pick switches "random on new game" off; the user can re-enable it.
+    onChange({ palette: id, randomSkinOnNewGame: false });
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="skins-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) props.onClose();
+      }}
+      className="modal-backdrop fixed inset-0 z-40 flex items-center justify-center bg-[#0B1024]/60 p-3"
+    >
+      <div
+        ref={panelRef}
+        className="modal-panel flex max-h-full w-full max-w-sm flex-col rounded-2xl border border-[#526DB0]/40 bg-[#1E284D] text-[#F4F7FF] shadow-2xl"
+      >
+        <div className="flex shrink-0 items-center justify-between px-4 pt-3 pb-1">
+          <div>
+            <h2 id="skins-title" className="text-xl font-extrabold">Skins</h2>
+            <p className="text-xs text-[#AEBEE8]">{SKINS.length} original skins · all available · tap to apply</p>
+          </div>
+          <button
+            type="button"
+            onClick={props.onClose}
+            aria-label="Close skins"
+            className={`press touch-target flex items-center justify-center rounded-full text-[#CBD7F5] hover:bg-white/10 ${FOCUS_RING}`}
+          >
+            <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M5 5l10 10M15 5L5 15" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="min-h-0 overflow-y-auto px-3 pb-3 pt-1">
+          <div role="radiogroup" aria-label="Choose a skin" className="grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
+            {SKINS.map((skin) => {
+              const selected = skin.id === settings.palette;
+              return (
+                <button
+                  key={skin.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={`${skin.name}. ${skin.description}`}
+                  onClick={() => choose(skin.id)}
+                  className={`press relative flex flex-col items-stretch overflow-hidden rounded-xl border-2 bg-[#141B38] text-left ${FOCUS_RING} ${
+                    selected ? 'border-[#4F7CFF]' : 'border-white/10'
+                  }`}
+                >
+                  <img
+                    src={getSkinThumbnail(skin.id, thumbW, thumbH, dpr)}
+                    alt=""
+                    width={thumbW}
+                    height={thumbH}
+                    className="aspect-[104/76] w-full object-cover"
+                  />
+                  <span className="truncate px-1.5 py-1 text-center text-[11px] font-bold">{skin.name}</span>
+                  {selected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#4F7CFF] text-white shadow"
+                    >
+                      <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M4 10.5l4 4 8-9" />
+                      </svg>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-3 space-y-2">
+            <button
+              type="button"
+              onClick={() => onChange({ palette: pickRandomSkin(settings.palette) })}
+              className={`press min-h-[48px] w-full rounded-xl bg-[#4F7CFF] text-sm font-extrabold text-white shadow-md ${FOCUS_RING}`}
+            >
+              Random skin
+            </button>
+            <SwitchRow
+              label="Random on new game"
+              hint="Pick a different skin each time a run starts"
+              checked={settings.randomSkinOnNewGame}
+              onToggle={() => onChange({ randomSkinOnNewGame: !settings.randomSkinOnNewGame })}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -1,19 +1,7 @@
-import { MOTION, bump, easeExit, easeStandard, progress } from './motion';
-import {
-  canPlace,
-  cellIndex,
-  hasLegalPlacement,
-  predictClearedLines,
-} from '../core/board';
-import {
-  BLOCK_COLORS,
-  BOARD_SIZE,
-  type BlockColorId,
-  type GameState,
-  type TrayPiece,
-} from '../core/types';
-import type { ColorPaletteId, TouchLiftPreset } from '../storage';
-import type { EffectsManager } from './effects';
+import { canPlace, cellIndex, hasLegalPlacement, predictClearedLines } from '../core/board';
+import { BLOCK_COLORS, BOARD_SIZE, type BlockColorId, type GameState, type TrayPiece } from '../core/types';
+import type { TouchLiftPreset } from '../storage';
+import type { EffectsManager, FloatingCallout, LineSweepEffect } from './effects';
 import {
   computeFloatingPieceTopLeft,
   getTrayPiecePreviewRect,
@@ -21,307 +9,24 @@ import {
   type KeyboardOrTapSelection,
   type StageLayout,
 } from './input';
+import { MOTION, bump, clamp01, easeExit, easeStandard, progress } from './motion';
+import {
+  RAINBOW_STOPS,
+  SKINS_BY_ID,
+  THEME_PALETTES,
+  buildBlockSprite,
+  buildGlowSprite,
+  buildSweepSprite,
+  drawRoundedRectPath,
+  paintBoardTexture,
+  type BlockBevelShades,
+  type ColorPaletteId,
+  type SkinDefinition,
+  type ThemeColors,
+} from './skins';
 
-export interface BlockBevelShades {
-  readonly faceTop: string;
-  readonly faceBottom: string;
-  readonly bevelTop: string;
-  readonly bevelLeft: string;
-  readonly bevelRight: string;
-  readonly bevelBottom: string;
-  readonly innerHighlight: string;
-  readonly glow: string;
-}
-
-export interface ThemeColors {
-  readonly appBg: string;
-  readonly boardOuterFrame: string;
-  readonly boardFrameBorder: string;
-  readonly boardInterior: string;
-  readonly emptyCell: string;
-  readonly gridLine: string;
-  readonly blocks: Record<BlockColorId, BlockBevelShades>;
-}
-
-export const THEME_PALETTES: Record<ColorPaletteId, ThemeColors> = {
-  classic: {
-    appBg: '#374D85',
-    boardOuterFrame: '#192244',
-    boardFrameBorder: '#4A63A3',
-    boardInterior: '#1E284D',
-    emptyCell: '#253159',
-    gridLine: '#1A2344',
-    blocks: {
-      blue: {
-        faceTop: '#4F7CFF',
-        faceBottom: '#3962E6',
-        bevelTop: '#82A6FF',
-        bevelLeft: '#6A92FF',
-        bevelRight: '#294BC2',
-        bevelBottom: '#1E3AA3',
-        innerHighlight: 'rgba(255, 255, 255, 0.35)',
-        glow: '#7AA2FF',
-      },
-      cyan: {
-        faceTop: '#42C6F5',
-        faceBottom: '#26A9DF',
-        bevelTop: '#84E1FF',
-        bevelLeft: '#64D4FA',
-        bevelRight: '#1986B8',
-        bevelBottom: '#126B96',
-        innerHighlight: 'rgba(255, 255, 255, 0.38)',
-        glow: '#7CE0FF',
-      },
-      green: {
-        faceTop: '#44C759',
-        faceBottom: '#2EA843',
-        bevelTop: '#7EE58E',
-        bevelLeft: '#62D875',
-        bevelRight: '#218733',
-        bevelBottom: '#186B27',
-        innerHighlight: 'rgba(255, 255, 255, 0.34)',
-        glow: '#75E887',
-      },
-      yellow: {
-        faceTop: '#F5C43D',
-        faceBottom: '#E0A81E',
-        bevelTop: '#FFE07D',
-        bevelLeft: '#FAD35C',
-        bevelRight: '#BA8511',
-        bevelBottom: '#96680A',
-        innerHighlight: 'rgba(255, 255, 255, 0.42)',
-        glow: '#FFE17D',
-      },
-      orange: {
-        faceTop: '#F48B29',
-        faceBottom: '#DC6E14',
-        bevelTop: '#FFB469',
-        bevelLeft: '#FA9F46',
-        bevelRight: '#B5530A',
-        bevelBottom: '#8F3E05',
-        innerHighlight: 'rgba(255, 255, 255, 0.36)',
-        glow: '#FFB266',
-      },
-      red: {
-        faceTop: '#EB4D4B',
-        faceBottom: '#CF3333',
-        bevelTop: '#FF8583',
-        bevelLeft: '#F56A68',
-        bevelRight: '#A62122',
-        bevelBottom: '#821718',
-        innerHighlight: 'rgba(255, 255, 255, 0.34)',
-        glow: '#FF807E',
-      },
-      purple: {
-        faceTop: '#9B65E8',
-        faceBottom: '#7E46CF',
-        bevelTop: '#C49BFF',
-        bevelLeft: '#B080F5',
-        bevelRight: '#5E2EA8',
-        bevelBottom: '#471F87',
-        innerHighlight: 'rgba(255, 255, 255, 0.35)',
-        glow: '#C499FF',
-      },
-    },
-  },
-  vivid: {
-    appBg: '#26355D',
-    boardOuterFrame: '#131B36',
-    boardFrameBorder: '#5271BA',
-    boardInterior: '#182242',
-    emptyCell: '#202D54',
-    gridLine: '#141D3B',
-    blocks: {
-      blue: {
-        faceTop: '#3B82F6',
-        faceBottom: '#2563EB',
-        bevelTop: '#93C5FD',
-        bevelLeft: '#60A5FA',
-        bevelRight: '#1D4ED8',
-        bevelBottom: '#1E3A8A',
-        innerHighlight: 'rgba(255, 255, 255, 0.42)',
-        glow: '#93C5FD',
-      },
-      cyan: {
-        faceTop: '#06B6D4',
-        faceBottom: '#0891B2',
-        bevelTop: '#67E8F9',
-        bevelLeft: '#22D3EE',
-        bevelRight: '#0E7490',
-        bevelBottom: '#155E75',
-        innerHighlight: 'rgba(255, 255, 255, 0.44)',
-        glow: '#67E8F9',
-      },
-      green: {
-        faceTop: '#10B981',
-        faceBottom: '#059669',
-        bevelTop: '#6EE7B7',
-        bevelLeft: '#34D399',
-        bevelRight: '#047857',
-        bevelBottom: '#065F46',
-        innerHighlight: 'rgba(255, 255, 255, 0.4)',
-        glow: '#6EE7B7',
-      },
-      yellow: {
-        faceTop: '#FACC15',
-        faceBottom: '#EAB308',
-        bevelTop: '#FEF08A',
-        bevelLeft: '#FDE047',
-        bevelRight: '#CA8A04',
-        bevelBottom: '#854D0E',
-        innerHighlight: 'rgba(255, 255, 255, 0.48)',
-        glow: '#FEF08A',
-      },
-      orange: {
-        faceTop: '#FB923C',
-        faceBottom: '#EA580C',
-        bevelTop: '#FDBA74',
-        bevelLeft: '#FB923C',
-        bevelRight: '#C2410C',
-        bevelBottom: '#9A3412',
-        innerHighlight: 'rgba(255, 255, 255, 0.42)',
-        glow: '#FDBA74',
-      },
-      red: {
-        faceTop: '#F43F5E',
-        faceBottom: '#E11D48',
-        bevelTop: '#FDA4AF',
-        bevelLeft: '#FB7185',
-        bevelRight: '#BE123C',
-        bevelBottom: '#881337',
-        innerHighlight: 'rgba(255, 255, 255, 0.4)',
-        glow: '#FDA4AF',
-      },
-      purple: {
-        faceTop: '#A855F7',
-        faceBottom: '#7E22CE',
-        bevelTop: '#D8B4FE',
-        bevelLeft: '#C084FC',
-        bevelRight: '#6B21A8',
-        bevelBottom: '#4C1D95',
-        innerHighlight: 'rgba(255, 255, 255, 0.4)',
-        glow: '#D8B4FE',
-      },
-    },
-  },
-};
-
-function drawRoundedRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const radius = Math.min(r, w * 0.5, h * 0.5);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
-/**
- * Renders a crisp 3D beveled jewel/cushion block into an offscreen tile canvas
- * at exact physical pixel size for fast, razor-sharp `drawImage` blitting.
- */
-function buildBeveledBlockSprite(
-  pixelSize: number,
-  shades: BlockBevelShades
-): HTMLCanvasElement {
-  const size = Math.max(8, Math.round(pixelSize));
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return canvas;
-
-  const gap = Math.max(1, Math.round(size * 0.028));
-  const x0 = gap;
-  const y0 = gap;
-  const x1 = size - gap;
-  const y1 = size - gap;
-  const w = x1 - x0;
-  const h = y1 - y0;
-  const bevel = Math.max(2, Math.round(w * 0.165));
-
-  const ix0 = x0 + bevel;
-  const iy0 = y0 + bevel;
-  const ix1 = x1 - bevel;
-  const iy1 = y1 - bevel;
-
-  // Dark crisp outer backing
-  ctx.fillStyle = 'rgba(10, 15, 34, 0.55)';
-  drawRoundedRectPath(ctx, x0 - gap * 0.5, y0 - gap * 0.5, w + gap, h + gap, size * 0.09);
-  ctx.fill();
-
-  // Clip to rounded block silhouette
-  ctx.save();
-  drawRoundedRectPath(ctx, x0, y0, w, h, Math.max(2, size * 0.08));
-  ctx.clip();
-
-  // Top bevel trapezoid
-  ctx.fillStyle = shades.bevelTop;
-  ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(x1, y0);
-  ctx.lineTo(ix1, iy0);
-  ctx.lineTo(ix0, iy0);
-  ctx.closePath();
-  ctx.fill();
-
-  // Left bevel trapezoid
-  ctx.fillStyle = shades.bevelLeft;
-  ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(ix0, iy0);
-  ctx.lineTo(ix0, iy1);
-  ctx.lineTo(x0, y1);
-  ctx.closePath();
-  ctx.fill();
-
-  // Right bevel trapezoid
-  ctx.fillStyle = shades.bevelRight;
-  ctx.beginPath();
-  ctx.moveTo(x1, y0);
-  ctx.lineTo(x1, y1);
-  ctx.lineTo(ix1, iy1);
-  ctx.lineTo(ix1, iy0);
-  ctx.closePath();
-  ctx.fill();
-
-  // Bottom bevel trapezoid
-  ctx.fillStyle = shades.bevelBottom;
-  ctx.beginPath();
-  ctx.moveTo(x0, y1);
-  ctx.lineTo(ix0, iy1);
-  ctx.lineTo(ix1, iy1);
-  ctx.lineTo(x1, y1);
-  ctx.closePath();
-  ctx.fill();
-
-  // Raised center face gradient
-  const grad = ctx.createLinearGradient(ix0, iy0, ix0, iy1);
-  grad.addColorStop(0, shades.faceTop);
-  grad.addColorStop(1, shades.faceBottom);
-  ctx.fillStyle = grad;
-  ctx.fillRect(ix0, iy0, ix1 - ix0, iy1 - iy0);
-
-  // Crisp inner highlight along top & left edge of center face
-  ctx.strokeStyle = shades.innerHighlight;
-  ctx.lineWidth = Math.max(1, size * 0.025);
-  ctx.beginPath();
-  ctx.moveTo(ix0 + 0.5, iy1 - 0.5);
-  ctx.lineTo(ix0 + 0.5, iy0 + 0.5);
-  ctx.lineTo(ix1 - 0.5, iy0 + 0.5);
-  ctx.stroke();
-
-  ctx.restore();
-  return canvas;
-}
+export { THEME_PALETTES };
+export type { BlockBevelShades, ThemeColors };
 
 export interface RenderFrameParams {
   readonly state: GameState;
@@ -345,19 +50,24 @@ export interface RenderFrameResult {
 const LAYER_MARGIN = 10;
 const FONT_STACK = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
+const GLOW_PX = 64;
+const GOLD = '#FFD05A';
 
 /**
  * Single-canvas renderer organised as logical layers (bottom to top):
  *   1. Cached board layer   - frame + 64 empty cells, pre-rendered offscreen, 1 blit per frame
- *   2. Block sprites        - cached bevel tiles blitted for settled cells
- *   3. Interactive layer    - predicted clears, ghost preview, tray, dragged piece
- *   4. Dynamic effects      - settling/clearing cells, sweeps, particles, callouts
+ *   2. Block sprites        - cached material tiles blitted for settled cells
+ *   3. Board effects        - outgoing cells, light sweeps, settling cells, flares, rims
+ *   4. Particles + text     - pooled shards/glints and callouts
+ *   5. Interactive layer    - predicted lines, ghost, tray, dragged piece (always on top)
  * It is called only from the app's single requestAnimationFrame scheduler.
  */
 export class GameCanvasRenderer {
   private spriteKey = '';
   private readonly boardSprites = new Map<BlockColorId, HTMLCanvasElement>();
   private readonly traySprites = new Map<BlockColorId, HTMLCanvasElement>();
+  private readonly glowSprites = new Map<string, HTMLCanvasElement>();
+  private readonly sweepSprites = new Map<string, HTMLCanvasElement>();
 
   private boardLayer: HTMLCanvasElement | null = null;
   private boardLayerKey = '';
@@ -371,27 +81,43 @@ export class GameCanvasRenderer {
   private predKey = '';
   private predLines: { rows: number[]; cols: number[] } = { rows: [], cols: [] };
 
-  private ensureSprites(layout: StageLayout, dpr: number, paletteId: ColorPaletteId): void {
-    const key = `${layout.cellSize}|${layout.trayCellSize}|${dpr}|${paletteId}`;
+  /** Only sprites whose inputs changed are rebuilt (skin, cell size or DPR). */
+  private ensureSprites(layout: StageLayout, dpr: number, skin: SkinDefinition): void {
+    const key = `${layout.cellSize}|${layout.trayCellSize}|${dpr}|${skin.id}`;
     if (this.spriteKey === key) return;
     this.spriteKey = key;
-    const theme = THEME_PALETTES[paletteId];
+    this.boardSprites.clear();
+    this.traySprites.clear();
+    this.glowSprites.clear();
+    this.sweepSprites.clear();
     for (const color of BLOCK_COLORS) {
-      const shades = theme.blocks[color];
-      this.boardSprites.set(color, buildBeveledBlockSprite(layout.cellSize * dpr, shades));
-      this.traySprites.set(color, buildBeveledBlockSprite(layout.trayCellSize * dpr, shades));
+      this.boardSprites.set(color, buildBlockSprite(layout.cellSize * dpr, skin.blocks[color], skin.material));
+      this.traySprites.set(color, buildBlockSprite(layout.trayCellSize * dpr, skin.blocks[color], skin.material));
     }
   }
 
-  private ensureBoardLayer(
-    layout: StageLayout,
-    theme: ThemeColors,
-    dpr: number,
-    paletteId: ColorPaletteId
-  ): HTMLCanvasElement {
+  private glow(color: string): HTMLCanvasElement {
+    let sprite = this.glowSprites.get(color);
+    if (!sprite) {
+      sprite = buildGlowSprite(GLOW_PX, color);
+      this.glowSprites.set(color, sprite);
+    }
+    return sprite;
+  }
+
+  private sweep(color: string, dpr: number): HTMLCanvasElement {
+    let sprite = this.sweepSprites.get(color);
+    if (!sprite) {
+      sprite = buildSweepSprite(256 * dpr, 16 * dpr, color === 'rainbow' ? 'rainbow' : color);
+      this.sweepSprites.set(color, sprite);
+    }
+    return sprite;
+  }
+
+  private ensureBoardLayer(layout: StageLayout, skin: SkinDefinition, dpr: number): HTMLCanvasElement {
     const f = layout.boardFrame;
     const pad = layout.boardLeft - f.left;
-    const key = `${f.width}|${layout.cellSize}|${pad}|${dpr}|${paletteId}`;
+    const key = `${f.width}|${layout.cellSize}|${pad}|${dpr}|${skin.id}`;
     if (this.boardLayer && this.boardLayerKey === key) return this.boardLayer;
 
     const canvas = this.boardLayer ?? document.createElement('canvas');
@@ -412,26 +138,28 @@ export class GameCanvasRenderer {
     drawRoundedRectPath(ctx, ox, oy + 4, f.width, f.height, 12);
     ctx.fill();
 
-    ctx.fillStyle = theme.boardOuterFrame;
+    ctx.fillStyle = skin.boardOuterFrame;
     drawRoundedRectPath(ctx, ox, oy, f.width, f.height, 12);
     ctx.fill();
 
     ctx.globalAlpha = 0.45;
-    ctx.strokeStyle = theme.boardFrameBorder;
+    ctx.strokeStyle = skin.boardFrameBorder;
     ctx.lineWidth = 1.5;
     drawRoundedRectPath(ctx, ox + 0.75, oy + 0.75, f.width - 1.5, f.height - 1.5, 11.5);
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    ctx.fillStyle = theme.boardInterior;
+    ctx.fillStyle = skin.boardInterior;
     drawRoundedRectPath(ctx, ox + pad - 2, oy + pad - 2, layout.boardSize + 4, layout.boardSize + 4, 7);
     ctx.fill();
+    paintBoardTexture(ctx, skin, ox + pad - 2, oy + pad - 2, layout.boardSize + 4, layout.boardSize + 4);
 
-    ctx.fillStyle = theme.emptyCell;
+    ctx.fillStyle = skin.emptyCell;
     const cs = layout.cellSize;
+    const radius = skin.material === 'pixel' ? 0 : 4;
     for (let r = 0; r < BOARD_SIZE; r++) {
       for (let c = 0; c < BOARD_SIZE; c++) {
-        drawRoundedRectPath(ctx, ox + pad + c * cs + 1.5, oy + pad + r * cs + 1.5, cs - 3, cs - 3, 4);
+        drawRoundedRectPath(ctx, ox + pad + c * cs + 1.5, oy + pad + r * cs + 1.5, cs - 3, cs - 3, radius);
         ctx.fill();
       }
     }
@@ -449,12 +177,7 @@ export class GameCanvasRenderer {
     return this.fitFlags;
   }
 
-  private getPredictedLines(
-    state: GameState,
-    piece: TrayPiece,
-    row: number,
-    col: number
-  ): { rows: number[]; cols: number[] } {
+  private getPredictedLines(state: GameState, piece: TrayPiece, row: number, col: number): { rows: number[]; cols: number[] } {
     const key = `${piece.instanceId}|${row}|${col}`;
     if (this.predBoard !== state.board || this.predKey !== key) {
       this.predBoard = state.board;
@@ -465,7 +188,8 @@ export class GameCanvasRenderer {
   }
 
   public render(canvas: HTMLCanvasElement, params: RenderFrameParams): RenderFrameResult {
-    const { state, layout, drag, selection, effects, paletteId, reducedMotion } = params;
+    const { state, layout, drag, selection, effects, reducedMotion } = params;
+    const skin = SKINS_BY_ID[params.paletteId] ?? SKINS_BY_ID.classic;
 
     const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, params.maxDpr));
     const targetW = Math.round(layout.stageWidth * dpr);
@@ -478,15 +202,16 @@ export class GameCanvasRenderer {
     const ctx = canvas.getContext('2d');
     if (!ctx) return { needsNextFrame: false };
 
-    this.ensureSprites(layout, dpr, paletteId);
-    const theme = THEME_PALETTES[paletteId];
-    const layer = this.ensureBoardLayer(layout, theme, dpr, paletteId);
+    this.ensureSprites(layout, dpr, skin);
+    const layer = this.ensureBoardLayer(layout, skin, dpr);
     const cs = layout.cellSize;
     const f = layout.boardFrame;
     let needsNextFrame = false;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = skin.material !== 'pixel';
     ctx.clearRect(0, 0, layout.stageWidth, layout.stageHeight);
 
     // Resolve the placement preview (drag snap target, or tap/keyboard cursor).
@@ -518,75 +243,63 @@ export class GameCanvasRenderer {
     ctx.translate(shake.dx, shake.dy);
 
     // ---- Layer 1: cached board ------------------------------------------------------
-    ctx.drawImage(
-      layer,
-      f.left - LAYER_MARGIN,
-      f.top - LAYER_MARGIN,
-      f.width + LAYER_MARGIN * 2,
-      f.height + LAYER_MARGIN * 2
-    );
+    ctx.drawImage(layer, f.left - LAYER_MARGIN, f.top - LAYER_MARGIN, f.width + LAYER_MARGIN * 2, f.height + LAYER_MARGIN * 2);
 
     // ---- Layer 2: settled block sprites ---------------------------------------------
     const pops = effects.placedPops;
     const hasPops = pops.length > 0;
     if (hasPops) {
       this.popLookup.fill(-1);
-      for (let i = 0; i < pops.length; i++) {
-        this.popLookup[pops[i].row * BOARD_SIZE + pops[i].col] = i;
-      }
+      for (let i = 0; i < pops.length; i++) this.popLookup[pops[i].row * BOARD_SIZE + pops[i].col] = i;
     }
     for (let idx = 0; idx < CELL_COUNT; idx++) {
       const color = state.board[idx];
       if (color === null) continue;
       if (hasPops && this.popLookup[idx] >= 0) continue;
       const sprite = this.boardSprites.get(color);
-      if (sprite) {
-        ctx.drawImage(
-          sprite,
-          layout.boardLeft + (idx % BOARD_SIZE) * cs,
-          layout.boardTop + ((idx / BOARD_SIZE) | 0) * cs,
-          cs,
-          cs
-        );
-      }
+      if (sprite) ctx.drawImage(sprite, layout.boardLeft + (idx % BOARD_SIZE) * cs, layout.boardTop + ((idx / BOARD_SIZE) | 0) * cs, cs, cs);
     }
 
-    // ---- Layer 4a: outgoing cleared cells (never drawn over a newly occupied cell) ---
+    // ---- Layer 3a: outgoing cleared cells: charge flash -> shrink/fade (never over a new block)
     for (const out of effects.clearingCells) {
       if (state.board[cellIndex(out.row, out.col)] !== null) continue;
       const sprite = this.boardSprites.get(out.color);
       if (!sprite) continue;
       const x = layout.boardLeft + out.col * cs;
       const y = layout.boardTop + out.row * cs;
-      const t = progress(out.elapsedMs - out.delayMs, out.durationMs);
+      const local = out.elapsedMs - out.delayMs;
+      if (local <= 0) {
+        ctx.drawImage(sprite, x, y, cs, cs);
+        continue;
+      }
+      const charge = Math.min(MOTION.clearCharge, out.durationMs * 0.3);
+      if (local < charge) {
+        // Impact: accent pre-flash while the cell is still whole.
+        ctx.drawImage(sprite, x, y, cs, cs);
+        ctx.globalAlpha = 0.25 + 0.55 * (local / charge);
+        ctx.fillStyle = skin.blocks[out.color].glow;
+        ctx.fillRect(x + 1.5, y + 1.5, cs - 3, cs - 3);
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      const t = progress(local - charge, out.durationMs - charge);
       const exit = easeExit(t);
-      const size = reducedMotion ? cs : cs * (1 - exit * 0.8);
+      const size = reducedMotion ? cs : cs * (1 - exit * 0.85);
       const inset = (cs - size) * 0.5;
       ctx.globalAlpha = 1 - exit;
       ctx.drawImage(sprite, x + inset, y + inset, size, size);
-      if (t < 0.45) {
-        ctx.globalAlpha = (1 - t / 0.45) * 0.6;
+      if (t < 0.35) {
+        ctx.globalAlpha = (1 - t / 0.35) * 0.7;
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(x + inset + 2, y + inset + 2, Math.max(1, size - 4), Math.max(1, size - 4));
       }
     }
     ctx.globalAlpha = 1;
 
-    // ---- Layer 4b: line sweep beams ---------------------------------------------------
-    for (const sweep of effects.lineSweeps) {
-      const t = progress(sweep.elapsedMs, sweep.durationMs);
-      const inset = reducedMotion ? 0 : easeStandard(t) * cs * 0.25;
-      ctx.globalAlpha = (1 - t) * 0.55;
-      ctx.fillStyle = theme.blocks[sweep.color].glow;
-      if (sweep.axis === 'row') {
-        ctx.fillRect(layout.boardLeft, layout.boardTop + sweep.index * cs + inset, layout.boardSize, cs - inset * 2);
-      } else {
-        ctx.fillRect(layout.boardLeft + sweep.index * cs + inset, layout.boardTop, cs - inset * 2, layout.boardSize);
-      }
-    }
-    ctx.globalAlpha = 1;
+    // ---- Layer 3b: directional light sweeps -----------------------------------------
+    for (const sw of effects.lineSweeps) this.drawSweep(ctx, layout, sw, skin, dpr, reducedMotion);
 
-    // ---- Layer 4c: freshly placed cells settling from the release point into the grid --
+    // ---- Layer 3c: freshly placed cells settling from the release point ----------------
     for (const pop of pops) {
       const color = state.board[cellIndex(pop.row, pop.col)];
       if (color === null) continue;
@@ -596,27 +309,98 @@ export class GameCanvasRenderer {
       const remaining = reducedMotion ? 0 : 1 - easeStandard(t);
       const size = reducedMotion ? cs : cs * (1 + bump(t) * 0.07);
       const inset = (cs - size) * 0.5;
-      ctx.drawImage(
-        sprite,
-        layout.boardLeft + pop.col * cs + pop.fromDx * remaining + inset,
-        layout.boardTop + pop.row * cs + pop.fromDy * remaining + inset,
-        size,
-        size
-      );
+      const x = layout.boardLeft + pop.col * cs + pop.fromDx * remaining + inset;
+      const y = layout.boardTop + pop.row * cs + pop.fromDy * remaining + inset;
+      if (remaining > 0.02) {
+        // Contact shadow under the piece while it is still travelling.
+        ctx.globalAlpha = 0.3 * remaining;
+        ctx.fillStyle = '#05081A';
+        ctx.fillRect(layout.boardLeft + pop.col * cs + 2, layout.boardTop + pop.row * cs + 3, cs - 4, cs - 4);
+        ctx.globalAlpha = 1;
+      }
+      ctx.drawImage(sprite, x, y, size, size);
+      if (!reducedMotion && t < 0.6) {
+        // Crisp accent pulse on contact.
+        ctx.globalAlpha = (1 - t / 0.6) * 0.55;
+        ctx.strokeStyle = skin.blocks[color].glow;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + 1, size - 2, size - 2);
+        ctx.globalAlpha = 1;
+      }
     }
 
-    // ---- Layer 3a: predicted clears + ghost preview ----------------------------------
+    // ---- Layer 3d: flares, shock ring, rims, game-over dim ---------------------------
+    for (const fl of effects.flares) {
+      const t = progress(fl.elapsedMs, fl.durationMs);
+      const scale = 0.4 + easeStandard(Math.min(1, t / 0.4)) * 1.0;
+      const size = fl.size * cs * scale;
+      const x = layout.boardLeft + fl.normX * cs - size / 2;
+      const y = layout.boardTop + fl.normY * cs - size / 2;
+      const color = fl.color === 'rainbow' ? RAINBOW_STOPS[2] : fl.color === 'gold' ? GOLD : skin.blocks[fl.color].glow;
+      ctx.globalAlpha = (1 - easeExit(t)) * 0.9;
+      ctx.drawImage(this.glow(color), x, y, size, size);
+    }
+    ctx.globalAlpha = 1;
+
+    if (effects.shockRingElapsedMs < MOTION.shockRing) {
+      // The ring stays inside the board well: clip to the interior.
+      ctx.save();
+      drawRoundedRectPath(ctx, layout.boardLeft - 2, layout.boardTop - 2, layout.boardSize + 4, layout.boardSize + 4, 7);
+      ctx.clip();
+      const t = progress(effects.shockRingElapsedMs, MOTION.shockRing);
+      const radius = layout.boardSize * (0.05 + easeStandard(t) * 0.72);
+      ctx.globalAlpha = (1 - t) * 0.75;
+      ctx.lineWidth = Math.max(2, cs * 0.18 * (1 - t) + 1.5);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(layout.boardLeft + layout.boardSize / 2, layout.boardTop + layout.boardSize / 2, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, cs * 0.06);
+      ctx.strokeStyle = GOLD;
+      ctx.globalAlpha = (1 - t) * 0.55;
+      ctx.beginPath();
+      ctx.arc(layout.boardLeft + layout.boardSize / 2, layout.boardTop + layout.boardSize / 2, radius * 0.86, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    const rimAllClear = effects.allClearElapsedMs < MOTION.allClear;
+    const rimCombo = !rimAllClear && effects.comboRimElapsedMs < MOTION.comboTail;
+    if (rimAllClear || rimCombo) {
+      const t = rimAllClear ? progress(effects.allClearElapsedMs, MOTION.allClear) : progress(effects.comboRimElapsedMs, MOTION.comboTail);
+      const grad = ctx.createLinearGradient(f.left, f.top, f.left + f.width, f.top + f.height);
+      RAINBOW_STOPS.forEach((c, i) => grad.addColorStop(i / (RAINBOW_STOPS.length - 1), c));
+      ctx.globalAlpha = (1 - easeExit(t)) * (reducedMotion ? 0.5 : rimAllClear ? 0.9 : 0.75);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = rimAllClear ? 4 : 3;
+      drawRoundedRectPath(ctx, f.left - 1, f.top - 1, f.width + 2, f.height + 2, 13);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (state.isGameOver) {
+      ctx.fillStyle = 'rgba(12, 17, 38, 0.36)';
+      ctx.fillRect(layout.boardLeft, layout.boardTop, layout.boardSize, layout.boardSize);
+    }
+    ctx.restore();
+
+    // ---- Layer 4: pooled particles + callouts (below the live interaction layer) -------
+    this.drawParticles(ctx, effects, skin, dpr);
+    this.drawCallouts(ctx, layout, effects, skin, reducedMotion);
+
+    // ---- Layer 5a: predicted clears + ghost preview (always readable above effects) -----
     if (previewPiece !== null && hasPreview) {
+      ctx.save();
+      ctx.translate(shake.dx, shake.dy);
       if (previewLegal) {
         const lines = this.getPredictedLines(state, previewPiece, previewRow, previewCol);
         if (lines.rows.length > 0 || lines.cols.length > 0) {
-          // The highlight only pulses while a pointer is actively dragging. A parked
-          // tap/keyboard selection gets a static highlight, so an idle game draws nothing.
           const animatePulse = !reducedMotion && drag !== null;
           const pulse = animatePulse ? 0.5 + 0.5 * Math.sin(params.nowMs * 0.008) : 0.7;
           needsNextFrame = animatePulse;
-          ctx.fillStyle = theme.blocks[previewPiece.color].glow;
-          ctx.strokeStyle = theme.blocks[previewPiece.color].glow;
+          const glowHex = skin.blocks[previewPiece.color].glow;
+          ctx.fillStyle = glowHex;
+          ctx.strokeStyle = glowHex;
           ctx.lineWidth = 2.2;
           for (const r of lines.rows) {
             const y = layout.boardTop + r * cs;
@@ -636,31 +420,11 @@ export class GameCanvasRenderer {
         }
       }
       this.drawGhost(ctx, layout, previewPiece, previewRow, previewCol, previewLegal);
+      ctx.restore();
     }
 
-    // ---- Layer 4d: All Clear rim + game-over dim ---------------------------------------
-    if (effects.allClearElapsedMs < MOTION.allClear) {
-      const t = progress(effects.allClearElapsedMs, MOTION.allClear);
-      const grad = ctx.createLinearGradient(f.left, f.top, f.left + f.width, f.top + f.height);
-      grad.addColorStop(0, '#FFE07D');
-      grad.addColorStop(0.35, '#67E8F9');
-      grad.addColorStop(0.7, '#C49BFF');
-      grad.addColorStop(1, '#7EE58E');
-      ctx.globalAlpha = (1 - easeExit(t)) * (reducedMotion ? 0.5 : 0.85);
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 4;
-      drawRoundedRectPath(ctx, f.left - 1, f.top - 1, f.width + 2, f.height + 2, 13);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-    if (state.isGameOver) {
-      ctx.fillStyle = 'rgba(12, 17, 38, 0.36)';
-      ctx.fillRect(layout.boardLeft, layout.boardTop, layout.boardSize, layout.boardSize);
-    }
-    ctx.restore();
-
-    // ---- Layer 3b: tray, returning piece, dragged piece --------------------------------
-    this.drawTray(ctx, params, theme);
+    // ---- Layer 5b: tray, returning piece, dragged piece --------------------------------
+    this.drawTray(ctx, params, skin);
 
     const rt = effects.returnTween;
     if (rt !== null) {
@@ -683,25 +447,75 @@ export class GameCanvasRenderer {
       this.drawFloatingPiece(ctx, drag.piece, pose.left, pose.top, pose.currentCellSize, invalid ? 0.74 : 0.96, invalid);
     }
 
-    // ---- Layer 4e: pooled particles + callouts -----------------------------------------
-    if (effects.activeParticleCount > 0) {
-      for (const p of effects.particles) {
-        if (!p.active) continue;
-        const t = p.elapsedMs / p.durationMs;
-        const cos = Math.cos(p.rotation) * dpr;
-        const sin = Math.sin(p.rotation) * dpr;
-        ctx.setTransform(cos, sin, -sin, cos, p.x * dpr, p.y * dpr);
-        ctx.globalAlpha = 1 - t * t;
-        ctx.fillStyle = theme.blocks[p.color].bevelTop;
-        ctx.fillRect(-p.size * 0.5, -p.size * 0.5, p.size, p.size);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.globalAlpha = 1;
-    }
-
-    this.drawCallouts(ctx, layout, effects, reducedMotion);
     ctx.globalAlpha = 1;
     return { needsNextFrame };
+  }
+
+  /**
+   * Directional light: a bright narrow core leaves the placement point in both directions
+   * and reaches the board edge at `clearSweepEnd`; the coloured glow behind it fades until
+   * the logical clear ends. Rainbow sweeps are used only for combo 5+.
+   */
+  private drawSweep(
+    ctx: CanvasRenderingContext2D,
+    layout: StageLayout,
+    sw: LineSweepEffect,
+    skin: SkinDefinition,
+    dpr: number,
+    reducedMotion: boolean
+  ): void {
+    const cs = layout.cellSize;
+    const t = progress(sw.elapsedMs, sw.durationMs);
+    const glowAlpha = (1 - easeExit(t)) * (sw.tier === 3 ? 0.6 : 0.5);
+    const glowHex = sw.rainbow ? RAINBOW_STOPS[(sw.index * 2) % RAINBOW_STOPS.length] : skin.blocks[sw.color].glow;
+    const thickness = reducedMotion ? cs * 0.5 : cs * (sw.tier === 3 ? 0.95 : 0.7) * (1 - t * 0.4);
+    const inset = (cs - thickness) * 0.5;
+
+    ctx.globalAlpha = glowAlpha;
+    ctx.fillStyle = glowHex;
+    if (sw.axis === 'row') {
+      ctx.fillRect(layout.boardLeft, layout.boardTop + sw.index * cs + inset, layout.boardSize, thickness);
+    } else {
+      ctx.fillRect(layout.boardLeft + sw.index * cs + inset, layout.boardTop, thickness, layout.boardSize);
+    }
+
+    if (reducedMotion) {
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    // Travelling core: from the origin outwards, spanning the board by clearSweepEnd.
+    const travel = clamp01(sw.elapsedMs / MOTION.clearSweepEnd);
+    const sprite = this.sweep(sw.rainbow ? 'rainbow' : skin.blocks[sw.color].glow, dpr);
+    const coreThickness = cs * (sw.tier === 3 ? 0.9 : 0.6);
+    const reach = Math.max(sw.origin, BOARD_SIZE - sw.origin) * travel; // cells travelled
+    const head = (dir: 1 | -1) => sw.origin + dir * reach;
+    const sparkle = this.glow(skin.sparkle);
+    const coreAlpha = travel < 1 ? 1 : 1 - easeExit(clamp01((sw.elapsedMs - MOTION.clearSweepEnd) / (sw.durationMs - MOTION.clearSweepEnd)));
+    ctx.globalAlpha = coreAlpha;
+
+    for (const dir of [1, -1] as const) {
+      const h = Math.max(0, Math.min(BOARD_SIZE, head(dir)));
+      const start = Math.max(0, Math.min(BOARD_SIZE, sw.origin));
+      const length = Math.abs(h - start) * cs;
+      if (length < 1) continue;
+      ctx.save();
+      if (sw.axis === 'row') {
+        const y = layout.boardTop + sw.index * cs + cs * 0.5;
+        ctx.translate(layout.boardLeft + start * cs, y);
+        if (dir === -1) ctx.scale(-1, 1);
+        ctx.drawImage(sprite, 0, -coreThickness / 2, length, coreThickness);
+        if (travel < 1) ctx.drawImage(sparkle, length - cs * 0.45, -cs * 0.45, cs * 0.9, cs * 0.9);
+      } else {
+        const x = layout.boardLeft + sw.index * cs + cs * 0.5;
+        ctx.translate(x, layout.boardTop + start * cs);
+        ctx.rotate(dir === 1 ? Math.PI / 2 : -Math.PI / 2);
+        ctx.drawImage(sprite, 0, -coreThickness / 2, length, coreThickness);
+        if (travel < 1) ctx.drawImage(sparkle, length - cs * 0.45, -cs * 0.45, cs * 0.9, cs * 0.9);
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
   }
 
   private drawGhost(
@@ -722,14 +536,12 @@ export class GameCanvasRenderer {
       const x = layout.boardLeft + c * cs;
       const y = layout.boardTop + r * cs;
       if (legal) {
-        // Translucent block + solid white outline: validity never relies on colour alone.
         ctx.globalAlpha = 0.44;
         if (sprite) ctx.drawImage(sprite, x, y, cs, cs);
         ctx.globalAlpha = 0.85;
         ctx.strokeStyle = '#FFFFFF';
         ctx.strokeRect(x + 3, y + 3, cs - 6, cs - 6);
       } else {
-        // Dashed outline + X mark for an illegal tap/keyboard cursor position.
         ctx.globalAlpha = 0.9;
         ctx.strokeStyle = '#FFA0A0';
         ctx.setLineDash([4, 3]);
@@ -747,12 +559,9 @@ export class GameCanvasRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawTray(ctx: CanvasRenderingContext2D, params: RenderFrameParams, theme: ThemeColors): void {
+  private drawTray(ctx: CanvasRenderingContext2D, params: RenderFrameParams, skin: SkinDefinition): void {
     const { state, layout, drag, selection, effects, reducedMotion } = params;
     const fits = this.getFitFlags(state);
-    const refillScale = reducedMotion
-      ? 1
-      : 0.72 + 0.28 * easeStandard(progress(effects.trayRefillElapsedMs, MOTION.trayRefill));
 
     for (let i = 0; i < 3; i++) {
       const slotIdx = i as 0 | 1 | 2;
@@ -775,20 +584,20 @@ export class GameCanvasRenderer {
       const sprite = this.traySprites.get(piece.color);
       if (!sprite) continue;
 
+      // Staggered refill: each slot pops in 30 ms after the previous, all within trayRefill.
+      const stagger = i * 30;
+      const refillT = reducedMotion ? 1 : progress(effects.trayRefillElapsedMs - stagger, MOTION.trayRefill - 60);
+      const refillScale = 0.72 + 0.28 * easeStandard(refillT);
       const size = layout.trayCellSize * (selected ? 1.08 : refillScale);
       const startX = slot.left + (slot.width - piece.cols * size) * 0.5;
       const startY = slot.top + (slot.height - piece.rows * size) * 0.5;
       const canFit = fits[slotIdx];
 
-      ctx.globalAlpha = canFit ? 0.34 : 0.15;
+      ctx.globalAlpha = (canFit ? 0.34 : 0.15) * refillT;
       ctx.fillStyle = '#0B1024';
-      for (const cell of piece.cells) {
-        ctx.fillRect(startX + cell.col * size + 1, startY + cell.row * size + 3.5, size - 1, size - 1);
-      }
-      ctx.globalAlpha = canFit ? 1 : 0.42;
-      for (const cell of piece.cells) {
-        ctx.drawImage(sprite, startX + cell.col * size, startY + cell.row * size, size, size);
-      }
+      for (const cell of piece.cells) ctx.fillRect(startX + cell.col * size + 1, startY + cell.row * size + 3.5, size - 1, size - 1);
+      ctx.globalAlpha = (canFit ? 1 : 0.42) * Math.max(0.15, refillT);
+      for (const cell of piece.cells) ctx.drawImage(sprite, startX + cell.col * size, startY + cell.row * size, size, size);
 
       // Non-colour cue for a piece that currently has no legal position.
       if (!canFit && !state.isGameOver) {
@@ -796,7 +605,7 @@ export class GameCanvasRenderer {
         const by = startY + piece.rows * size + 11;
         if (by + 8 < slot.top + slot.height) {
           ctx.globalAlpha = 0.9;
-          ctx.fillStyle = theme.boardOuterFrame;
+          ctx.fillStyle = skin.boardOuterFrame;
           ctx.beginPath();
           ctx.arc(bx, by, 8, 0, Math.PI * 2);
           ctx.fill();
@@ -828,74 +637,142 @@ export class GameCanvasRenderer {
 
     ctx.globalAlpha = alpha * 0.36;
     ctx.fillStyle = '#080C1C';
-    for (const cell of piece.cells) {
-      ctx.fillRect(left + cell.col * cellSize + 2, top + cell.row * cellSize + 8, cellSize - 2, cellSize - 2);
-    }
+    for (const cell of piece.cells) ctx.fillRect(left + cell.col * cellSize + 2, top + cell.row * cellSize + 8, cellSize - 2, cellSize - 2);
     ctx.globalAlpha = alpha;
-    for (const cell of piece.cells) {
-      ctx.drawImage(sprite, left + cell.col * cellSize, top + cell.row * cellSize, cellSize, cellSize);
-    }
+    for (const cell of piece.cells) ctx.drawImage(sprite, left + cell.col * cellSize, top + cell.row * cellSize, cellSize, cellSize);
     if (invalidOutline) {
       ctx.strokeStyle = 'rgba(255, 210, 210, 0.9)';
       ctx.lineWidth = 1.8;
       ctx.setLineDash([4, 3]);
-      for (const cell of piece.cells) {
-        ctx.strokeRect(left + cell.col * cellSize + 2, top + cell.row * cellSize + 2, cellSize - 4, cellSize - 4);
-      }
+      for (const cell of piece.cells) ctx.strokeRect(left + cell.col * cellSize + 2, top + cell.row * cellSize + 2, cellSize - 4, cellSize - 4);
       ctx.setLineDash([]);
     }
     ctx.globalAlpha = 1;
   }
 
-  private drawCallouts(
-    ctx: CanvasRenderingContext2D,
-    layout: StageLayout,
-    effects: EffectsManager,
-    reducedMotion: boolean
-  ): void {
+  /** Shards are rotated, tumbling fragments of the cached block sprite; sparks are glow sprites. */
+  private drawParticles(ctx: CanvasRenderingContext2D, effects: EffectsManager, skin: SkinDefinition, dpr: number): void {
+    if (effects.activeParticleCount === 0) return;
+    for (const p of effects.particles) {
+      if (!p.active || p.elapsedMs < 0) continue;
+      const t = p.elapsedMs / p.durationMs;
+      const alpha = t < 0.6 ? 1 : 1 - easeExit((t - 0.6) / 0.4);
+      const half = p.size * 0.5;
+      if (p.kind === 'spark') {
+        const sprite = this.glow(skin.blocks[p.color].glow);
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const s = p.size * (1 + 0.3 * Math.sin(p.elapsedMs * 0.03));
+        ctx.drawImage(sprite, p.x - s / 2, p.y - s / 2, s, s);
+        continue;
+      }
+      const sprite = this.boardSprites.get(p.color);
+      if (!sprite) continue;
+      const cos = Math.cos(p.rotation);
+      const sin = Math.sin(p.rotation);
+      // Fake 3D tumble: squash one axis with a cosine so bevel highlights appear to catch light.
+      const squash = p.tumble > 0 ? 0.35 + 0.65 * Math.abs(Math.cos(p.elapsedMs * 0.001 * p.tumble)) : 1;
+      ctx.setTransform(cos * dpr, sin * dpr, -sin * squash * dpr, cos * squash * dpr, p.x * dpr, p.y * dpr);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(sprite, -half, -half, p.size, p.size);
+      if (p.tumble > 0 && squash > 0.9) {
+        ctx.globalAlpha = alpha * 0.5;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(-half, -half, p.size, p.size * 0.18);
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+
+  private calloutFill(ctx: CanvasRenderingContext2D, co: FloatingCallout, x: number, y: number, fontSize: number): string | CanvasGradient {
+    if (co.tone === 'all_clear' || co.tone === 'record') return GOLD;
+    if (co.tone === 'praise' && co.comboLevel >= 10) {
+      // Distinct text gradient for combo 10+ (one gradient per headline per frame).
+      const g = ctx.createLinearGradient(x - fontSize * 2.5, y, x + fontSize * 2.5, y);
+      RAINBOW_STOPS.forEach((c, i) => g.addColorStop(i / (RAINBOW_STOPS.length - 1), c));
+      return g;
+    }
+    if (co.tone === 'praise') return '#FFE27A';
+    if (co.tone === 'combo') return '#84E1FF';
+    if (co.tone === 'clear') return '#F4F7FF';
+    return '#F4F7FF';
+  }
+
+  private drawCallouts(ctx: CanvasRenderingContext2D, layout: StageLayout, effects: EffectsManager, skin: SkinDefinition, reducedMotion: boolean): void {
     if (effects.callouts.length === 0) return;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    const outline = 'rgba(15, 21, 46, 0.88)';
 
     for (const co of effects.callouts) {
       const t = progress(co.elapsedMs, co.durationMs);
       const fade = t > 0.7 ? 1 - easeExit((t - 0.7) / 0.3) : 1;
-      const rise = reducedMotion ? 0 : easeStandard(t) * 26;
-      const scale = reducedMotion ? 1 : 0.8 + 0.2 * easeStandard(Math.min(1, t / 0.2));
+      const rise = reducedMotion ? 0 : easeStandard(t) * (co.kind === 'points' ? 26 : 14);
       const x = layout.boardLeft + co.normX * layout.cellSize;
       const y = layout.boardTop + co.normY * layout.cellSize - rise;
 
+      // Counter pop 0.75 -> 1.10 -> 1 over comboCounter; other headlines ease in 0.8 -> 1.
+      let scale = 1;
+      if (!reducedMotion) {
+        const k = clamp01(co.elapsedMs / MOTION.comboCounter);
+        if (co.counter > 0) scale = k < 0.6 ? 0.75 + (1.1 - 0.75) * easeStandard(k / 0.6) : 1.1 - 0.1 * easeStandard((k - 0.6) / 0.4);
+        else scale = 0.8 + 0.2 * easeStandard(k);
+      }
+
       const base =
         co.tone === 'all_clear'
-          ? Math.max(20, layout.cellSize * 0.58)
-          : co.tone === 'points'
+          ? Math.max(22, layout.cellSize * 0.62)
+          : co.tone === 'praise'
+          ? Math.max(20, layout.cellSize * 0.56)
+          : co.kind === 'points'
           ? Math.max(15, layout.cellSize * 0.4)
-          : Math.max(17, layout.cellSize * 0.48);
+          : Math.max(17, layout.cellSize * 0.5);
       const fontSize = Math.round(base * scale);
 
       ctx.globalAlpha = Math.max(0, fade);
-      ctx.font = `800 ${fontSize}px ${FONT_STACK}`;
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = 'rgba(15, 21, 46, 0.88)';
+      if (co.kind === 'headline' && co.tone !== 'combo') {
+        // Soft glow pad behind strong headlines keeps them legible on any skin.
+        const glowColor = co.tone === 'all_clear' || co.tone === 'record' ? GOLD : skin.blocks[effects.lastAccent].glow;
+        ctx.globalAlpha = Math.max(0, fade) * 0.55;
+        ctx.drawImage(this.glow(glowColor), x - fontSize * 3.2, y - fontSize * 1.1, fontSize * 6.4, fontSize * 2.2);
+        ctx.globalAlpha = Math.max(0, fade);
+      }
+
+      ctx.font = `900 ${fontSize}px ${FONT_STACK}`;
+      ctx.lineWidth = Math.max(4, fontSize * 0.18);
+      ctx.strokeStyle = outline;
       ctx.strokeText(co.text, x, y);
-      ctx.fillStyle =
-        co.tone === 'all_clear' || co.tone === 'record'
-          ? '#FFD05A'
-          : co.tone === 'combo'
-          ? '#84E1FF'
-          : '#F4F7FF';
+      ctx.fillStyle = this.calloutFill(ctx, co, x, y, fontSize);
       ctx.fillText(co.text, x, y);
 
       if (co.subText) {
-        const subSize = Math.max(11, Math.round(fontSize * 0.52));
-        ctx.font = `700 ${subSize}px ${FONT_STACK}`;
-        ctx.lineWidth = 4;
-        ctx.strokeText(co.subText, x, y + fontSize * 0.85);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(co.subText, x, y + fontSize * 0.85);
+        const subSize = Math.max(12, Math.round(fontSize * 0.5));
+        ctx.font = `800 ${subSize}px ${FONT_STACK}`;
+        ctx.lineWidth = Math.max(3, subSize * 0.2);
+        ctx.strokeText(co.subText, x, y + fontSize * 0.82);
+        ctx.fillStyle = co.tone === 'all_clear' ? '#FFFFFF' : '#FFE27A';
+        ctx.fillText(co.subText, x, y + fontSize * 0.82);
+      }
+
+      // "+1" trail for actual combo increments: rises and fades from the counter.
+      if (co.counter > 0 && co.tone === 'combo' && !reducedMotion) {
+        const k = clamp01((co.elapsedMs - 60) / 340);
+        if (k > 0 && k < 1) {
+          const trailSize = Math.max(12, Math.round(fontSize * 0.55));
+          ctx.globalAlpha = Math.max(0, fade) * (1 - k);
+          ctx.font = `900 ${trailSize}px ${FONT_STACK}`;
+          ctx.lineWidth = 3;
+          const tx = x + fontSize * 2.1;
+          const ty = y - trailSize * 0.4 - k * 22;
+          ctx.strokeText('+1', tx, ty);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText('+1', tx, ty);
+        }
       }
     }
     ctx.globalAlpha = 1;
   }
 }
+

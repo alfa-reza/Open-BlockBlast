@@ -15,6 +15,7 @@ import {
   type UserSettings,
 } from './storage';
 import { EffectsManager } from './ui/effects';
+import { pickRandomSkin } from './ui/skins';
 import {
   computeDragFloatCoords,
   computeFloatingPieceTopLeft,
@@ -426,6 +427,7 @@ export function useGameController() {
       if (dt > 0 && quality.sample(dt)) {
         effects.particleScale = quality.particleScale;
         effects.shakeAllowed = quality.level === 'high';
+        effects.lowQuality = quality.level === 'low';
       }
       requestFrame();
     } else {
@@ -711,6 +713,14 @@ export function useGameController() {
     stressRef.current = null;
     setStressRunning(false);
     const fresh = createNewGame({ seed: freshSeed(), bestScore: stateRef.current.bestScore });
+    // Presentation-only option: a different skin per run. Uses Math.random, never the
+    // game's seeded RNG, so deals are identical with the option on or off.
+    if (settingsRef.current.randomSkinOnNewGame) {
+      const nextSettings = { ...settingsRef.current, palette: pickRandomSkin(settingsRef.current.palette) };
+      settingsRef.current = nextSettings;
+      setSettings(nextSettings);
+      if (!persistSettings(nextSettings)) setStorageNoticeVisible(true);
+    }
     effects.reset();
     selectionRef.current = null;
     setSelectionState(null);

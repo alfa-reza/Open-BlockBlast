@@ -24,6 +24,25 @@ export const MOTION = {
   allClear: 900,
   /** Maximum per-cell ripple delay; it is included inside the clear durations above. */
   clearStaggerMax: 60,
+
+  // --- Presentation-only phases and tails. They decorate a committed move and never
+  // --- delay the logical clear (which still ends at singleClear / multiClear).
+  /** Accent pre-flash on cells about to clear ("impact"). */
+  clearCharge: 40,
+  /** The light sweep's bright core has crossed the whole line by this time. */
+  clearSweepEnd: 100,
+  /** Flying shards from an ordinary clear are gone by this time. */
+  shardTail: 380,
+  /** Larger tumbling shards (triple+, rainbow) and flares. */
+  multiTail: 600,
+  /** Rainbow glints for combo 5+. */
+  comboTail: 650,
+  /** Combo counter pop 0.75 -> 1.10 -> 1 and the "+1" trail start. */
+  comboCounter: 200,
+  /** Expanding All Clear shock ring. */
+  shockRing: 500,
+  /** Small combo indicator fade-out on reset. */
+  comboReset: 160,
 } as const;
 
 export type MotionToken = keyof typeof MOTION;
