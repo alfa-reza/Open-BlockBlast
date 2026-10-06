@@ -1,0 +1,83 @@
+# Architecture & System Design
+
+This document details the software architecture, modular separation, rendering model, and state management of **Open Block Blast**.
+
+---
+
+## 1. Core Architectural Boundary
+
+The codebase enforces a clean separation of concerns between game logic, rendering, and UI presentation:
+
+```text
+[ Pure Core Engine ] (src/core/*)
+        │
+        ▼ (state snapshots & game events)
+[ Controller Hook ] (src/useGameController.ts)
+   ├───► [ Canvas 2D Engine ] (src/ui/*) — Board, pieces, drag ghost, particles
+   └───► [ React DOM UI ] (src/components/*) — Score, modals, settings, PerfHud
+```
+
+### Pure Domain Layer (`src/core/`)
+- Contains **zero dependencies** on DOM, Canvas 2D, React, Web Audio API, or platform APIs.
+- Operates on immutable data structures (`Board`, `TrayTuple`, `RngState`).
+- Deterministic: Identical inputs `(board, rngState, piece, anchor)` always yield identical outputs.
+- Fully testable in headless Node/Vitest environments without browser mocks.
+
+### Canvas 2D Presentation Layer (`src/ui/`)
+- Direct canvas drawing optimized for low input latency and high refresh displays.
+- Separated into:
+  - `renderer.ts`: Multi-layer composition (cached board, block sprite cache, interactive ghost layer).
+  - `effects.ts`: Object-pooled particle systems for line clears and combo fireworks.
+  - `input.ts`: Unified drag-and-drop, magnetic snap calculation, and tap-to-place logic.
+  - `motion.ts`: Centralized timing tokens and cubic bezier easing curves.
+- **Tuning for Smoothness:** You are encouraged to adjust animation durations, easing curves, particle counts, and magnetic snap thresholds as needed to achieve maximum responsiveness and fluid 60–120 FPS motion.
+
+### React DOM Layer (`src/App.tsx`, `src/components/`)
+- Renders high-level HUD (score counter, streak badges, buttons) and accessible overlays (Pause, Settings, Game Over dialogs).
+- Uses `useGameController.ts` as the central bridge: subscribes to game events, mounts the canvas renderer, handles persistence, and invokes audio.
+
+---
+
+## 2. Canvas 2D Rendering Pipeline & Smoothness
+
+The rendering engine avoids unnecessary redrawing to preserve frame budgets:
+
+1. **Dirty-Driven Loop:**
+   The `requestAnimationFrame` loop runs only when visual updates are actively required (active drag, settling animation, particle explosion, or UI transition). When idle, rendering stops completely (0 FPS CPU/GPU load).
+2. **Layer Caching:**
+   - **Board Background:** The empty grid and locked blocks are pre-rendered into an offscreen canvas and blitted directly unless a block placement or line clear mutates the board.
+   - **Block Sprites:** Procedural 3D beveled blocks with gradients and highlights are pre-baked per color swatch rather than re-drawn path-by-path.
+   - **Interactive Layer:** Active drag pieces, placement validity ghost footprints, and tray slots render dynamically on top.
+   - **Effects Layer:** Particle bursts and floating combo text render on top of the interactive layer using recyclable object pools to prevent GC pauses.
+3. **Display Density & Adaptive Quality:**
+   - Backing store resolution scales up to `window.devicePixelRatio` (clamped at `2.0` max).
+   - If `perf.ts` detects degraded frame pacing (p95 render time exceeding budget), adaptive quality triggers: halving particle counts, disabling board shake, and capping DPR to `1.5`.
+
+---
+
+## 3. Audio & Haptics Engine
+
+### Audio Architecture (`src/audio.ts`)
+- **Current Baseline:** Sound effects are currently synthesized procedurally via the Web Audio API (sine/triangle oscillators, envelopes, biquad filters) to keep the initial application ultra-lightweight and dependency-free.
+- **Extensibility:** This is **not a permanent limitation**. As the game evolves, external audio assets (MP3, OGG, WAV, WebM) or custom sound libraries can be added or integrated whenever requested, while monitoring bundle size and loading performance.
+- Audio context is lazily initialized upon the first user interaction to comply with browser autoplay policies.
+- Volume controls and mute toggles decouple sound effects from music/ambient tracks.
+
+### Haptics Bridge (`src/haptics.ts`)
+- Dual-tier tactile feedback:
+  1. Checks for native Android injection via `window.OpenBlockBlastHaptics`.
+  2. Falls back to standard HTML5 `navigator.vibrate` if supported.
+- Triggers distinct vibration profiles for light snaps, line clears, and combo milestones.
+
+---
+
+## 4. State Persistence (`src/storage.ts`)
+
+- Game progress is saved automatically to `localStorage` under a versioned schema.
+- Saved state includes:
+  - Active 64-cell board configuration.
+  - Current tray slots and piece definitions.
+  - 128-bit SFC32 PRNG seed state (`a, b, c, d`).
+  - Score, high score, active combo, and combo retention grace counter.
+  - User preferences (sound, haptics, reduced motion, touch lift offset).
+- Corrupted or incompatible version saves fall back safely to a fresh game state without crashing.

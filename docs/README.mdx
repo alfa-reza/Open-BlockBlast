@@ -1,0 +1,63 @@
+# Open Block Blast Developer Documentation
+
+Welcome to the internal technical documentation for **Open Block Blast**. This directory contains architectural specifications, game mechanics rules, performance budgets, and packaging guides for developers and AI assistants.
+
+---
+
+## Documentation Index
+
+- [Architecture & Design](file:///home/alfareza/Projects/open-block-blast/docs/architecture.mdx)
+  System design, separation of concerns (`src/core` vs `src/ui` vs `src/components`), Canvas 2D dirty-driven rendering pipeline, audio architecture, and input handling.
+- [Game Rules & Mechanics](file:///home/alfareza/Projects/open-block-blast/docs/game-rules.mdx)
+  Specification of the 8 × 8 board, 37 polyomino shapes across 11 families, scoring equations, combo grace window, SFC32 PRNG dealer, and bounded solvability solver.
+- [Performance & Motion](file:///home/alfareza/Projects/open-block-blast/docs/performance.mdx)
+  Performance budgets (p95 latency, 60/120 Hz targets), interruptible animations, PerfHud diagnostics (`?perf=1`), and automated stress testing.
+- [Android WebView Packaging](file:///home/alfareza/Projects/open-block-blast/docs/android-packaging.mdx)
+  Best practices for embedding the standalone build bundle into an Android WebView via `WebViewAssetLoader`, haptics bridge, and system back button mapping.
+
+---
+
+## Directory Map
+
+```text
+open-block-blast/
+├── docs/                 # Developer and architecture documentation (.mdx)
+├── public/               # Static icons, manifest, sound assets
+├── src/
+│   ├── components/       # React DOM UI components (Dialogs, PerfHud)
+│   ├── core/             # Pure TypeScript domain logic (NO DOM / Canvas / Audio)
+│   │   ├── board.ts      # 8x8 board operations and line clear detection
+│   │   ├── game.ts       # Main state transition engine
+│   │   ├── generator.ts  # Fair tray piece generation & sampling
+│   │   ├── rng.ts        # Seeded 128-bit SFC32 PRNG implementation
+│   │   ├── scoring.ts    # Points, line clear bonus, combo calculation
+│   │   ├── shapes.ts     # 37 polyomino shape definitions and anchors
+│   │   ├── solver.ts     # Backtracking solvability search & constructive fallback
+│   │   └── types.ts      # Pure domain types, events, and constants
+│   ├── ui/               # Canvas rendering, input processing, and visual effects
+│   │   ├── effects.ts    # Particle systems and visual feedback animations
+│   │   ├── input.ts      # Pointer, touch, drag-and-drop, and keyboard controller
+│   │   ├── motion.ts     # Easing curves and motion duration tokens
+│   │   └── renderer.ts   # Layered, dirty-driven Canvas 2D engine
+│   ├── utils/            # Shared utilities (classnames, etc.)
+│   ├── App.tsx           # Top-level React container and HUD layout
+│   ├── audio.ts          # Web Audio sound synthesis (can be extended with assets)
+│   ├── haptics.ts        # Native Android bridge & Web Vibration API wrapper
+│   ├── perf.ts           # Performance profiling, frame metrics, and stress tests
+│   ├── storage.ts        # Versioned localStorage state serialization
+│   └── useGameController.ts # Glue hook connecting React, Core, and Canvas UI
+├── tests/                # Automated Vitest test suites (pure unit + stress tests)
+├── AGENTS.md             # Guidelines and constraints for AI coding agents
+└── README.md             # Player-facing project overview and quick start
+```
+
+---
+
+## Development Quick Reference
+
+```bash
+npm install          # Install dependencies
+npm run dev          # Start local Vite development server
+npm run build        # Typecheck and produce single-bundle production build in dist/
+npx vitest run       # Run all unit, solver, and regression test suites
+```

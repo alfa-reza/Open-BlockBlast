@@ -1,0 +1,110 @@
+# Game Rules & Mechanics Specification
+
+This document provides the definitive specification of the game rules, piece geometry, scoring mechanics, and fair generation algorithm in **Open Block Blast**.
+
+---
+
+## 1. Board & Tray Specifications
+
+- **Board:** Fixed `8 × 8` grid (64 cells indexed `0..63`).
+- **Initial State:** Empty board, score `0`, combo `0`, combo grace placements remaining `0`.
+- **Tray:** Exactly 3 slots dealing polyomino pieces.
+- **Rotation & Falling:** Pieces **never** rotate and **never** fall. They must be placed in their dealt orientation.
+- **Refill Condition:** A new tray of 3 pieces is generated **only after all 3 current pieces are placed**.
+- **Game Over Condition:** The game terminates when none of the remaining pieces in the active tray can legally fit anywhere on the current board.
+
+---
+
+## 2. Shape Catalog (37 Shapes, 11 Families)
+
+All shapes are defined in `src/core/shapes.ts`:
+
+| Family ID | Description | Variations |
+|---|---|---|
+| `monomino` | 1-cell block | 1×1 (1 shape) |
+| `domino` | 2-cell bars | Horizontal 1×2, Vertical 2×1 (2 shapes) |
+| `line_3_5` | 3, 4, and 5-cell straight bars | Horizontal & Vertical (6 shapes) |
+| `square_2` | 2×2 square | Fixed 2×2 (1 shape) |
+| `square_3` | 3×3 square | Fixed 3×3 (1 shape) |
+| `rect_2x3` | 2×3 / 3×2 rectangular blocks | Horizontal & Vertical (2 shapes) |
+| `corner_small` | 3-cell small L-corners | 4 corner orientations (4 shapes) |
+| `tetromino_lj` | 4-cell L and J tetrominoes | 4 orientations each (8 shapes) |
+| `tetromino_t` | 4-cell T tetrominoes | 4 orientations (4 shapes) |
+| `tetromino_sz` | 4-cell S and Z tetrominoes | Horizontal & Vertical (4 shapes) |
+| `corner_large` | 5-cell 3×3 corner shapes | 4 corner orientations (4 shapes) |
+
+---
+
+## 3. Placement & Line Clear Mechanics
+
+1. **Validation:** A piece can be placed at anchor coordinate `(row, col)` if and only if every constituent cell falls within `[0..7]` bounds and maps to an unoccupied board cell.
+2. **Commit:** The piece's cells are stamped onto the board with the piece's assigned color.
+3. **Simultaneous Line Clear Detection:**
+   - Any completed horizontal row (all 8 cells occupied) is marked for clearing.
+   - Any completed vertical column (all 8 cells occupied) is marked for clearing.
+   - Both rows and columns clear **simultaneously** from the post-placement snapshot. Overlapping intersection cells clear cleanly once.
+   - **No gravity:** Uncleared blocks stay exactly where they are.
+   - **No 3×3 box clears:** Clears are strictly full 8-cell rows and columns.
+
+---
+
+## 4. Scoring Formulas
+
+For a placement of `placedCells` blocks that clears `L = rows + cols` lines with resulting combo counter `C`:
+
+```text
+placementPoints = placedCells
+linePoints      = 10 * L
+multiLineBonus  = 5 * L * (L - 1)
+comboBonus      = (L > 0) ? 10 * L * max(0, C - 1) : 0
+allClearBonus   = (L > 0 && boardIsEmpty) ? 300 : 0
+
+totalMoveScore  = placementPoints + linePoints + multiLineBonus + comboBonus + allClearBonus
+```
+
+### Breakdown of Terms:
+- **`placementPoints`**: 1 point per individual cell in the placed shape.
+- **`linePoints`**: 10 points per cleared line (row or column).
+- **`multiLineBonus`**: Quadratic bonus rewarded when clearing 2 or more lines simultaneously (e.g., 2 lines = 10 pts, 3 lines = 30 pts, 4 lines = 60 pts).
+- **`comboBonus`**: Bonus scaled by active combo multiplier `C`, awarded only on line clears.
+- **`allClearBonus`**: 300 bonus points rewarded if a line clear wipes the board completely clean.
+
+---
+
+## 5. Combo Retention Mechanics
+
+Combo counters reward players for consecutive line-clearing moves:
+
+- **Clear Move (`L >= 1`):**
+  - Increments active combo: `combo = combo + 1`.
+  - Resets the non-clearing grace counter to **2**.
+- **Non-Clear Move (`L == 0`):**
+  - If `combo > 0` and grace counter `> 0`:
+    - Decrements grace counter by 1.
+    - Active `combo` is **retained**.
+  - If grace counter reaches 0 on a non-clearing move:
+    - Active `combo` resets to `0`.
+
+---
+
+## 6. Fair Piece Generation & Solvability Solver
+
+Tray generation (`src/core/generator.ts` and `src/core/solver.ts`) guarantees fair play without artificial sudden deaths:
+
+### 1. Seeded SFC32 PRNG
+Uses a 128-bit Simple Fast Counter (`SFC32`) algorithm for deterministic, platform-independent randomness. The PRNG state is saved and restored from `localStorage`.
+
+### 2. Weighted Family Sampling
+Pieces are chosen by first weighting the shape family, then picking an orientation with anti-repeat bias to prevent multi-orientation families from flooding deals.
+
+### 3. Bounded Backtracking Solver (`evaluateTraySolvability`)
+- Evaluates whether candidate 3-piece trays can be legally placed on the current board in any permutation (`P(3, 3) = 6` orderings).
+- Accounts for intermediate line clears that open space for subsequent pieces in the sequence.
+- Operates under a strict node evaluation budget (max 3,000 nodes total, 1,000 per candidate tray) with memoized dead occupancy bitmasks to prevent frame stutter.
+- Returns `'solvable'`, `'unsolvable'`, or `'unknown'` (budget exhausted; never assumed solvable).
+
+### 4. Constructive Fallback Deal
+If random candidates fail the solvability check (e.g. on dense, high-fill boards):
+- Simulates 3 successive legal placements and line clears on a scratchpad clone of the board.
+- Guarantees at least a monomino fallback if space is extremely constrained.
+- Shuffles the resulting 3 pieces into the deal tray.
