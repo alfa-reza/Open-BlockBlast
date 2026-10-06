@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="52" fill="#202A50"/>
+  <rect x="16" y="16" width="224" height="224" rx="40" fill="#253159" stroke="#4A63A3" stroke-width="4"/>
+  <!-- Top-left orange L block -->
+  <g>
+    <rect x="36" y="36" width="56" height="56" rx="8" fill="#DC6E14"/>
+    <polygon points="36,36 92,36 82,46 46,46" fill="#FFB469"/>
+    <rect x="46" y="46" width="36" height="36" rx="3" fill="#F48B29"/>
+
+    <rect x="98" y="36" width="56" height="56" rx="8" fill="#DC6E14"/>
+    <polygon points="98,36 154,36 144,46 108,46" fill="#FFB469"/>
+    <rect x="108" y="46" width="36" height="36" rx="3" fill="#F48B29"/>
+
+    <rect x="36" y="98" width="56" height="56" rx="8" fill="#DC6E14"/>
+    <polygon points="36,98 92,98 82,108 46,108" fill="#FFB469"/>
+    <rect x="46" y="108" width="36" height="36" rx="3" fill="#F48B29"/>
+  </g>
+  <!-- Right cyan vertical domino -->
+  <g>
+    <rect x="160" y="36" width="56" height="56" rx="8" fill="#1986B8"/>
+    <polygon points="160,36 216,36 206,46 170,46" fill="#84E1FF"/>
+    <rect x="170" y="46" width="36" height="36" rx="3" fill="#42C6F5"/>
+
+    <rect x="160" y="98" width="56" height="56" rx="8" fill="#1986B8"/>
+    <polygon points="160,98 216,98 206,108 170,108" fill="#84E1FF"/>
+    <rect x="170" y="108" width="36" height="36" rx="3" fill="#42C6F5"/>
+  </g>
+  <!-- Bottom green & yellow blocks -->
+  <g>
+    <rect x="36" y="160" width="56" height="56" rx="8" fill="#218733"/>
+    <polygon points="36,160 92,160 82,170 46,170" fill="#7EE58E"/>
+    <rect x="46" y="170" width="36" height="36" rx="3" fill="#44C759"/>
+
+    <rect x="98" y="160" width="56" height="56" rx="8" fill="#218733"/>
+    <polygon points="98,160 154,160 144,170 108,170" fill="#7EE58E"/>
+    <rect x="108" y="170" width="36" height="36" rx="3" fill="#44C759"/>
+
+    <rect x="160" y="160" width="56" height="56" rx="8" fill="#BA8511"/>
+    <polygon points="160,160 216,160 206,170 170,170" fill="#FFE07D"/>
+    <rect x="170" y="170" width="36" height="36" rx="3" fill="#F5C43D"/>
+  </g>
+</svg>

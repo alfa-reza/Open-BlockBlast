@@ -1,0 +1,17 @@
+{
+  "name": "Open Block Blast",
+  "short_name": "Block Blast",
+  "description": "Lightweight, offline-capable 8x8 polyomino block puzzle game.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#374D85",
+  "theme_color": "#374D85",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
