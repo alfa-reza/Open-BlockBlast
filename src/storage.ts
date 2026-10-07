@@ -23,6 +23,8 @@ export const STORAGE_KEYS = {
 export type ReducedMotionPreference = 'system' | 'on' | 'off';
 export type TouchLiftPreset = 'compact' | 'standard' | 'high';
 export type { ColorPaletteId } from './ui/skins';
+export type BackgroundMode = 'skin' | 'custom';
+export type BackgroundFit = 'cover' | 'contain';
 
 export interface UserSettings {
   readonly soundEnabled: boolean;
@@ -35,6 +37,13 @@ export interface UserSettings {
   readonly palette: ColorPaletteId;
   /** Presentation only: pick a different skin when a new run starts. Never touches game RNG. */
   readonly randomSkinOnNewGame: boolean;
+  readonly backgroundMode: BackgroundMode;
+  readonly backgroundFit: BackgroundFit;
+  /** Percentage along each axis, from 0 to 100. */
+  readonly backgroundX: number;
+  readonly backgroundY: number;
+  /** Fixed dark overlay opacity; kept above 0.3 to maintain HUD contrast. */
+  readonly backgroundDim: number;
   readonly perfOverlay: boolean;
 }
 
@@ -48,6 +57,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   touchLift: 'standard',
   palette: 'classic',
   randomSkinOnNewGame: false,
+  backgroundMode: 'skin',
+  backgroundFit: 'cover',
+  backgroundX: 50,
+  backgroundY: 50,
+  backgroundDim: 0.48,
   perfOverlay: false,
 };
 
@@ -115,8 +129,12 @@ function isNonNegativeSafeInt(n: unknown): n is number {
 }
 
 function clampUnit(n: unknown, fallback: number): number {
-  if (typeof n !== 'number' || Number.isNaN(n)) return fallback;
+  if (typeof n !== 'number' || !Number.isFinite(n)) return fallback;
   return Math.max(0, Math.min(1, n));
+}
+
+function clampRange(n: unknown, fallback: number, min: number, max: number): number {
+  return typeof n === 'number' && Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
 
 export function serializeRun(state: GameState): string {
@@ -331,6 +349,11 @@ export function parseSettings(rawJson: string | null): UserSettings {
       touchLift,
       palette,
       randomSkinOnNewGame: s.randomSkinOnNewGame === true,
+      backgroundMode: s.backgroundMode === 'custom' ? 'custom' : 'skin',
+      backgroundFit: s.backgroundFit === 'contain' ? 'contain' : 'cover',
+      backgroundX: clampRange(s.backgroundX, DEFAULT_SETTINGS.backgroundX, 0, 100),
+      backgroundY: clampRange(s.backgroundY, DEFAULT_SETTINGS.backgroundY, 0, 100),
+      backgroundDim: clampRange(s.backgroundDim, DEFAULT_SETTINGS.backgroundDim, 0.3, 0.85),
       perfOverlay: s.perfOverlay === true,
     };
   } catch {

@@ -228,3 +228,13 @@ input[type="range"].touch-range {
 [data-reduced-motion="true"] .score-record {
   animation: none;
 }
+
+/* Photo backgrounds never enter the game canvas. A dark photo overlay plus shadows
+   keeps HUD text readable regardless of the selected skin's default light/dark text. */
+.photo-hud {
+  text-shadow: 0 2px 5px #091323, 0 1px 12px #091323;
+}
+
+.photo-hud svg {
+  filter: drop-shadow(0 2px 3px #091323);
+}

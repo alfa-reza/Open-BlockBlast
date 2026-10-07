@@ -131,6 +131,7 @@ export function useGameController() {
   const layoutRef = useRef(layout);
   const selectionRef = useRef<KeyboardOrTapSelection | null>(null);
   const settingsOpenRef = useRef(false);
+  const presentationBlockedRef = useRef(false);
   stateRef.current = gameState;
   settingsRef.current = settings;
   reducedRef.current = reducedMotion;
@@ -440,7 +441,7 @@ export function useGameController() {
   const onPointerDown = (e: React.PointerEvent<HTMLElement>): void => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     sound.unlockOnUserGesture();
-    if (stateRef.current.isGameOver || settingsOpenRef.current || stressRef.current) return;
+    if (stateRef.current.isGameOver || settingsOpenRef.current || presentationBlockedRef.current || stressRef.current) return;
     if (dragRef.current !== null) return; // extra fingers never start a second drag
 
     measureStage(); // the only layout read of the gesture; none happen while moving
@@ -650,7 +651,7 @@ export function useGameController() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (settingsOpenRef.current || stateRef.current.isGameOver || stressRef.current) return;
+      if (settingsOpenRef.current || presentationBlockedRef.current || stateRef.current.isGameOver || stressRef.current) return;
       const sel = selectionRef.current;
 
       if (e.key === 'Escape') {
@@ -711,6 +712,7 @@ export function useGameController() {
     if (gameOverTimerRef.current !== null) window.clearTimeout(gameOverTimerRef.current);
     gameOverTimerRef.current = null;
     stressRef.current = null;
+    presentationBlockedRef.current = false;
     setStressRunning(false);
     const fresh = createNewGame({ seed: freshSeed(), bestScore: stateRef.current.bestScore });
     // Presentation-only option: a different skin per run. Uses Math.random, never the
@@ -745,9 +747,9 @@ export function useGameController() {
     setSettingsOpen(true);
   }, [cancelActiveDrag, sound]);
 
-  const closeSettings = useCallback(() => {
+  const closeSettings = useCallback((restoreFocus = true) => {
     setSettingsOpen(false);
-    requestAnimationFrame(() => settingsBtnRef.current?.focus());
+    if (restoreFocus) requestAnimationFrame(() => settingsBtnRef.current?.focus());
   }, []);
 
   // ---- Lifecycle effects -------------------------------------------------------------------
@@ -851,6 +853,7 @@ export function useGameController() {
     settingsOpen,
     openSettings,
     closeSettings,
+    setPresentationBlocked: (blocked: boolean) => { presentationBlockedRef.current = blocked; },
     gameOverDialogVisible,
     peeking,
     setPeeking,

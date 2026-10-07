@@ -3,10 +3,12 @@ import type { GameState } from '../core/types';
 import {
   SKINS,
   SKINS_BY_ID,
+  getCachedSkinThumbnail,
   getSkinThumbnail,
   pickRandomSkin,
   type ColorPaletteId,
 } from '../ui/skins';
+import type { SkinDefinition } from '../ui/skin-api';
 import type {
   ReducedMotionPreference,
   TouchLiftPreset,
@@ -17,7 +19,7 @@ const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD05A]';
 
 /** Initial focus, Tab trapping and Escape handling for a modal panel. */
-function useModalKeys(
+export function useModalKeys(
   panelRef: React.RefObject<HTMLDivElement | null>,
   onEscape: () => void
 ): void {
@@ -29,7 +31,7 @@ function useModalKeys(
     if (!panel) return;
     const focusables = (): HTMLElement[] =>
       Array.from(
-        panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+        panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]):not([tabindex="-1"])')
       );
     focusables()[0]?.focus();
 
@@ -164,6 +166,7 @@ export interface SettingsDialogProps {
   readonly onNewGame: () => void;
   readonly onAudioGesture: () => void;
   readonly onOpenSkins: () => void;
+  readonly onOpenBackground: () => void;
 }
 
 export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element {
@@ -314,6 +317,20 @@ export function SettingsDialog(props: SettingsDialogProps): React.JSX.Element {
               </span>
               <span aria-hidden="true" className="text-lg text-[#AEBEE8]">›</span>
             </button>
+            <button
+              type="button"
+              onClick={props.onOpenBackground}
+              aria-haspopup="dialog"
+              className={`press flex min-h-[56px] w-full items-center justify-between rounded-xl bg-[#253159] px-3.5 text-left ${FOCUS_RING}`}
+            >
+              <span>
+                <span className="block text-sm font-bold">Background</span>
+                <span className="block text-xs text-[#AEBEE8]">
+                  {settings.backgroundMode === 'custom' ? 'Personal photo' : 'Skin background'}
+                </span>
+              </span>
+              <span aria-hidden="true" className="text-lg text-[#AEBEE8]">›</span>
+            </button>
             <SwitchRow
               label="Performance overlay"
               hint="Live frame, input and generation timings"
@@ -414,6 +431,39 @@ export interface SkinGalleryDialogProps {
   readonly onClose: () => void;
 }
 
+function GalleryThumbnail({ skin, index, dpr }: { readonly skin: SkinDefinition; readonly index: number; readonly dpr: number }) {
+  const width = 104;
+  const height = 76;
+  const [src, setSrc] = useState<string | null>(() => getCachedSkinThumbnail(skin.id, width, height, dpr));
+  useEffect(() => {
+    if (src) return;
+    let cancelled = false;
+    let idleId: number | null = null;
+    const draw = () => {
+      if (!cancelled) setSrc(getSkinThumbnail(skin.id, width, height, dpr));
+    };
+    // At most one or two new previews per frame. Opening the gallery must not cause
+    // a >50 ms task when many procedural skins are bundled.
+    const timeout = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') idleId = window.requestIdleCallback(draw, { timeout: 900 });
+      else draw();
+    }, index * 28);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+    };
+  }, [skin.id, index, dpr, src]);
+
+  return src ? (
+    <img src={src} alt="" width={width} height={height} className="aspect-[104/76] w-full object-cover" />
+  ) : (
+    <span aria-hidden="true" className="flex aspect-[104/76] w-full items-center justify-center" style={{ backgroundColor: skin.appBg }}>
+      <span className="h-8 w-8 rounded-md" style={{ backgroundColor: skin.blocks.blue.faceTop, boxShadow: `12px 8px 0 ${skin.blocks.yellow.faceTop}` }} />
+    </span>
+  );
+}
+
 /**
  * Skin gallery: every skin is free and applies instantly (the live board behind the dimmed
  * backdrop is the preview). Presentation only: choosing a skin never touches game state.
@@ -423,7 +473,6 @@ export function SkinGalleryDialog(props: SkinGalleryDialogProps): React.JSX.Elem
   const panelRef = useRef<HTMLDivElement | null>(null);
   useModalKeys(panelRef, props.onClose);
   const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
-  const [thumbW, thumbH] = [104, 76];
 
   const choose = (id: ColorPaletteId): void => {
     // A deliberate pick switches "random on new game" off; the user can re-enable it.
@@ -463,7 +512,7 @@ export function SkinGalleryDialog(props: SkinGalleryDialogProps): React.JSX.Elem
 
         <div className="min-h-0 overflow-y-auto px-3 pb-3 pt-1">
           <div role="radiogroup" aria-label="Choose a skin" className="grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
-            {SKINS.map((skin) => {
+            {SKINS.map((skin, index) => {
               const selected = skin.id === settings.palette;
               return (
                 <button
@@ -477,13 +526,7 @@ export function SkinGalleryDialog(props: SkinGalleryDialogProps): React.JSX.Elem
                     selected ? 'border-[#4F7CFF]' : 'border-white/10'
                   }`}
                 >
-                  <img
-                    src={getSkinThumbnail(skin.id, thumbW, thumbH, dpr)}
-                    alt=""
-                    width={thumbW}
-                    height={thumbH}
-                    className="aspect-[104/76] w-full object-cover"
-                  />
+                  <GalleryThumbnail key={`${skin.id}-${dpr}`} skin={skin} index={index} dpr={dpr} />
                   <span className="truncate px-1.5 py-1 text-center text-[11px] font-bold">{skin.name}</span>
                   {selected && (
                     <span

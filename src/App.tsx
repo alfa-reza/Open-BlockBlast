@@ -1,12 +1,15 @@
 import React, { Component, useEffect, useRef, useState } from 'react';
+import { BackgroundDialog } from './components/BackgroundDialog';
 import { GameOverDialog, SettingsDialog, SkinGalleryDialog } from './components/Dialogs';
 import { PerfHud } from './components/PerfHud';
 import { hasLegalPlacement } from './core/board';
 import { SHAPES_BY_ID } from './core/shapes';
 import { STORAGE_KEYS } from './storage';
+import { SkinBackdrop } from './ui/SkinBackdrop';
 import { MOTION } from './ui/motion';
-import { SKINS_BY_ID } from './ui/skins';
+import { getSkin } from './ui/skins';
 import { useGameController } from './useGameController';
+import { usePhotoBackground } from './usePhotoBackground';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD05A]';
@@ -56,9 +59,21 @@ class GameErrorBoundary extends Component<{ readonly children: React.ReactNode }
 function OpenBlockBlastGame(): React.JSX.Element {
   const g = useGameController();
   const { gameState, settings, layout, selection } = g;
-  const theme = SKINS_BY_ID[settings.palette];
+  const theme = getSkin(settings.palette);
+  const photo = usePhotoBackground(settings.backgroundMode, g.updateSettings);
+  const showingPhoto = settings.backgroundMode === 'custom' && photo.url !== null;
+  const hudText = showingPhoto ? '#FFF8EE' : theme.hudText;
+  const hudBest = showingPhoto ? '#FFE3A0' : theme.hudBest;
   const comboGrace = Math.max(0, 3 - gameState.comboMissCount);
   const [skinsOpen, setSkinsOpen] = useState(false);
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
+
+  const closeGallery = () => {
+    setSkinsOpen(false);
+    setBackgroundOpen(false);
+    g.setPresentationBlocked(false);
+    requestAnimationFrame(() => g.settingsBtnRef.current?.focus());
+  };
 
   // Combo reset: keep the chip mounted briefly so it can fade out instead of vanishing.
   const [fadingCombo, setFadingCombo] = useState(0);
@@ -86,9 +101,10 @@ function OpenBlockBlastGame(): React.JSX.Element {
   return (
     <div
       data-reduced-motion={g.reducedMotion ? 'true' : 'false'}
-      style={{ backgroundColor: theme.appBg, color: theme.hudText }}
+      style={{ backgroundColor: theme.appBg, color: hudText }}
       className="safe-shell app-shell relative h-full w-full overflow-hidden"
     >
+      <SkinBackdrop skin={theme} settings={settings} photoUrl={photo.url} />
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {g.srAnnouncement}
       </div>
@@ -96,7 +112,7 @@ function OpenBlockBlastGame(): React.JSX.Element {
       {/* HUD: stacked above the stage in portrait, a fixed side column in short landscape. */}
       <div className="hud-column">
       {/* Top bar: fixed height, layout-contained. */}
-      <header className="hud-box flex h-12 w-full max-w-[490px] items-center justify-between">
+      <header className={`hud-box relative z-10 flex h-12 w-full max-w-[490px] items-center justify-between ${showingPhoto ? 'photo-hud' : ''}`}>
         <div
           key={g.recordAnimSeq}
           role="img"
@@ -114,7 +130,7 @@ function OpenBlockBlastGame(): React.JSX.Element {
             <rect x="2.5" y="20" width="23" height="2.6" rx="1.3" fill="#EAB308" />
           </svg>
           <span
-            style={{ color: theme.hudBest }}
+            style={{ color: hudBest }}
             className="tabular-nums-strict text-xl font-extrabold tracking-tight sm:text-2xl"
           >
             {gameState.bestScore}
@@ -128,7 +144,7 @@ function OpenBlockBlastGame(): React.JSX.Element {
           aria-label="Settings"
           aria-haspopup="dialog"
           aria-expanded={g.settingsOpen}
-          style={{ color: theme.hudText }}
+          style={{ color: hudText }}
           className={`press flex h-12 w-12 items-center justify-center rounded-full hover:bg-white/10 ${FOCUS_RING}`}
         >
           <svg
@@ -154,14 +170,14 @@ function OpenBlockBlastGame(): React.JSX.Element {
       */}
       <section
         aria-label="Current score"
-        className="hud-box flex h-[78px] w-full flex-col items-center justify-start"
+        className={`hud-box relative z-10 flex h-[78px] w-full flex-col items-center justify-start ${showingPhoto ? 'photo-hud' : ''}`}
       >
         <span className="sr-only">{gameState.score}</span>
         <div
           key={g.recordAnimSeq}
           ref={g.scoreRef}
           aria-hidden="true"
-          style={{ color: theme.hudText }}
+          style={{ color: hudText }}
           className={`tabular-nums-strict h-[50px] text-[2.9rem] leading-[50px] font-black tracking-tight ${g.recordAnimSeq > 0 ? 'score-record' : ''}`}
         />
         <div className="flex h-7 items-center justify-center">
@@ -189,7 +205,7 @@ function OpenBlockBlastGame(): React.JSX.Element {
       <main
         ref={g.stageRef}
         {...g.stageHandlers}
-        className="game-drag-surface relative min-h-0 w-full max-w-[760px] flex-1"
+        className="game-drag-surface relative z-10 min-h-0 w-full max-w-[760px] flex-1"
       >
         <canvas
           ref={g.canvasRef}
@@ -266,8 +282,14 @@ function OpenBlockBlastGame(): React.JSX.Element {
           onNewGame={g.startFreshRun}
           onAudioGesture={g.unlockAudio}
           onOpenSkins={() => {
-            g.closeSettings();
+            g.setPresentationBlocked(true);
+            g.closeSettings(false);
             setSkinsOpen(true);
+          }}
+          onOpenBackground={() => {
+            g.setPresentationBlocked(true);
+            g.closeSettings(false);
+            setBackgroundOpen(true);
           }}
         />
       )}
@@ -276,14 +298,24 @@ function OpenBlockBlastGame(): React.JSX.Element {
         <SkinGalleryDialog
           settings={settings}
           onChange={g.updateSettings}
-          onClose={() => {
-            setSkinsOpen(false);
-            requestAnimationFrame(() => g.settingsBtnRef.current?.focus());
-          }}
+          onClose={closeGallery}
         />
       )}
 
-      {gameState.isGameOver && g.gameOverDialogVisible && !g.peeking && !g.settingsOpen && (
+      {backgroundOpen && (
+        <BackgroundDialog
+          settings={settings}
+          photoUrl={photo.url}
+          busy={photo.busy}
+          error={photo.error}
+          onImport={photo.importImage}
+          onRemove={photo.removeImage}
+          onChange={g.updateSettings}
+          onClose={closeGallery}
+        />
+      )}
+
+      {gameState.isGameOver && g.gameOverDialogVisible && !g.peeking && !g.settingsOpen && !skinsOpen && !backgroundOpen && (
         <GameOverDialog
           state={gameState}
           onPlayAgain={g.startFreshRun}
