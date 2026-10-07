@@ -12,21 +12,23 @@ import {
 import { MOTION, bump, clamp01, easeExit, easeStandard, progress } from './motion';
 import {
   RAINBOW_STOPS,
-  SKINS_BY_ID,
   THEME_PALETTES,
-  buildBlockSprite,
+  createSkinSprite,
   buildGlowSprite,
   buildSweepSprite,
+  drawSkinBoardFrame,
+  drawSkinBoardTexture,
+  drawSkinEmptyCell,
   drawRoundedRectPath,
-  paintBoardTexture,
+  getSkin,
   type BlockBevelShades,
   type ColorPaletteId,
   type SkinDefinition,
-  type ThemeColors,
 } from './skins';
 
 export { THEME_PALETTES };
-export type { BlockBevelShades, ThemeColors };
+export type { BlockBevelShades };
+export type ThemeColors = SkinDefinition;
 
 export interface RenderFrameParams {
   readonly state: GameState;
@@ -66,6 +68,8 @@ export class GameCanvasRenderer {
   private spriteKey = '';
   private readonly boardSprites = new Map<BlockColorId, HTMLCanvasElement>();
   private readonly traySprites = new Map<BlockColorId, HTMLCanvasElement>();
+  private readonly fragmentSprites = new Map<BlockColorId, HTMLCanvasElement>();
+  private readonly sparkSprites = new Map<BlockColorId, HTMLCanvasElement>();
   private readonly glowSprites = new Map<string, HTMLCanvasElement>();
   private readonly sweepSprites = new Map<string, HTMLCanvasElement>();
 
@@ -88,11 +92,16 @@ export class GameCanvasRenderer {
     this.spriteKey = key;
     this.boardSprites.clear();
     this.traySprites.clear();
+    this.fragmentSprites.clear();
+    this.sparkSprites.clear();
     this.glowSprites.clear();
     this.sweepSprites.clear();
     for (const color of BLOCK_COLORS) {
-      this.boardSprites.set(color, buildBlockSprite(layout.cellSize * dpr, skin.blocks[color], skin.material));
-      this.traySprites.set(color, buildBlockSprite(layout.trayCellSize * dpr, skin.blocks[color], skin.material));
+      const boardSprite = createSkinSprite(skin, color, layout.cellSize * dpr, dpr);
+      this.boardSprites.set(color, boardSprite);
+      this.traySprites.set(color, createSkinSprite(skin, color, layout.trayCellSize * dpr, dpr));
+      this.fragmentSprites.set(color, skin.drawFragment ? createSkinSprite(skin, color, layout.cellSize * dpr, dpr, 'fragment') : boardSprite);
+      if (skin.drawParticle) this.sparkSprites.set(color, createSkinSprite(skin, color, 64, dpr, 'particle'));
     }
   }
 
@@ -134,33 +143,13 @@ export class GameCanvasRenderer {
     const ox = LAYER_MARGIN;
     const oy = LAYER_MARGIN;
 
-    ctx.fillStyle = 'rgba(10, 15, 35, 0.38)';
-    drawRoundedRectPath(ctx, ox, oy + 4, f.width, f.height, 12);
-    ctx.fill();
+    drawSkinBoardFrame(ctx, skin, { x: ox, y: oy, width: f.width, height: f.height, cellCount: BOARD_SIZE, cellSize: layout.cellSize });
+    drawSkinBoardTexture(ctx, skin, { x: ox + pad - 2, y: oy + pad - 2, width: layout.boardSize + 4, height: layout.boardSize + 4, cellCount: BOARD_SIZE, cellSize: layout.cellSize });
 
-    ctx.fillStyle = skin.boardOuterFrame;
-    drawRoundedRectPath(ctx, ox, oy, f.width, f.height, 12);
-    ctx.fill();
-
-    ctx.globalAlpha = 0.45;
-    ctx.strokeStyle = skin.boardFrameBorder;
-    ctx.lineWidth = 1.5;
-    drawRoundedRectPath(ctx, ox + 0.75, oy + 0.75, f.width - 1.5, f.height - 1.5, 11.5);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-
-    ctx.fillStyle = skin.boardInterior;
-    drawRoundedRectPath(ctx, ox + pad - 2, oy + pad - 2, layout.boardSize + 4, layout.boardSize + 4, 7);
-    ctx.fill();
-    paintBoardTexture(ctx, skin, ox + pad - 2, oy + pad - 2, layout.boardSize + 4, layout.boardSize + 4);
-
-    ctx.fillStyle = skin.emptyCell;
     const cs = layout.cellSize;
-    const radius = skin.material === 'pixel' ? 0 : 4;
     for (let r = 0; r < BOARD_SIZE; r++) {
       for (let c = 0; c < BOARD_SIZE; c++) {
-        drawRoundedRectPath(ctx, ox + pad + c * cs + 1.5, oy + pad + r * cs + 1.5, cs - 3, cs - 3, radius);
-        ctx.fill();
+        drawSkinEmptyCell(ctx, skin, { x: ox + pad + c * cs, y: oy + pad + r * cs, width: cs, height: cs, size: cs });
       }
     }
     return canvas;
@@ -189,7 +178,7 @@ export class GameCanvasRenderer {
 
   public render(canvas: HTMLCanvasElement, params: RenderFrameParams): RenderFrameResult {
     const { state, layout, drag, selection, effects, reducedMotion } = params;
-    const skin = SKINS_BY_ID[params.paletteId] ?? SKINS_BY_ID.classic;
+    const skin = getSkin(params.paletteId);
 
     const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, params.maxDpr));
     const targetW = Math.round(layout.stageWidth * dpr);
@@ -211,7 +200,7 @@ export class GameCanvasRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.imageSmoothingEnabled = skin.material !== 'pixel';
+    ctx.imageSmoothingEnabled = !skin.pixelated;
     ctx.clearRect(0, 0, layout.stageWidth, layout.stageHeight);
 
     // Resolve the placement preview (drag snap target, or tap/keyboard cursor).
@@ -659,14 +648,14 @@ export class GameCanvasRenderer {
       const alpha = t < 0.6 ? 1 : 1 - easeExit((t - 0.6) / 0.4);
       const half = p.size * 0.5;
       if (p.kind === 'spark') {
-        const sprite = this.glow(skin.blocks[p.color].glow);
+        const sprite = this.sparkSprites.get(p.color) ?? this.glow(skin.blocks[p.color].glow);
         ctx.globalAlpha = alpha * 0.95;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const s = p.size * (1 + 0.3 * Math.sin(p.elapsedMs * 0.03));
         ctx.drawImage(sprite, p.x - s / 2, p.y - s / 2, s, s);
         continue;
       }
-      const sprite = this.boardSprites.get(p.color);
+      const sprite = this.fragmentSprites.get(p.color);
       if (!sprite) continue;
       const cos = Math.cos(p.rotation);
       const sin = Math.sin(p.rotation);

@@ -10,7 +10,10 @@ import {
   persistSettings,
   type StorageLike,
 } from '../src/storage';
-import { SKINS, SKINS_BY_ID, SKIN_IDS, isSkinId, pickRandomSkin, shadesFromBase } from '../src/ui/skins';
+import { defineSkin } from '../src/ui/skin-api';
+import { SKINS, SKINS_BY_ID, SKIN_IDS, createSkinRegistry, getSkin, isSkinId, pickRandomSkin, shadesFromBase, validateSkin } from '../src/ui/skins';
+
+const discoveredModules = import.meta.glob('../skins/*/skin.ts', { eager: true, import: 'default' });
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -26,12 +29,15 @@ class MemoryStorage implements StorageLike {
 }
 
 describe('Skin registry', () => {
-  it('ships 13 skins with unique ids, Classic and Vivid first, all with 7 block shades', () => {
-    expect(SKINS.length).toBe(13);
-    expect(SKIN_IDS.length).toBe(13);
-    expect(new Set(SKIN_IDS).size).toBe(13);
+  it('discovers every one-file contribution, with unique ids and seven block shades', () => {
+    expect(SKINS.length).toBe(Object.keys(discoveredModules).length);
+    expect(SKIN_IDS.length).toBe(SKINS.length);
+    expect(new Set(SKIN_IDS).size).toBe(SKINS.length);
     expect(SKINS[0].id).toBe('classic');
     expect(SKINS[1].id).toBe('vivid');
+    for (const id of ['woodcraft', 'cookie', 'lovely-hearts', 'starlight', 'marble']) {
+      expect(isSkinId(id)).toBe(true);
+    }
     for (const skin of SKINS) {
       expect(Object.keys(skin.blocks).sort()).toEqual(['blue', 'cyan', 'green', 'orange', 'purple', 'red', 'yellow']);
       expect(skin.name.length).toBeGreaterThan(0);
@@ -39,6 +45,27 @@ describe('Skin registry', () => {
     }
     const materials = new Set(SKINS.map((s) => s.material));
     expect(materials.size).toBeGreaterThanOrEqual(10);
+  });
+
+  it('discovers an added one-file skin without registry edits and sorts deterministically', () => {
+    const added = defineSkin({ ...SKINS_BY_ID.classic, id: 'new-skin', name: 'New Skin', drawBlock() {} });
+    const injected = { ...discoveredModules, '../skins/new-skin/skin.ts': added };
+    const a = createSkinRegistry(injected);
+    const b = createSkinRegistry(Object.fromEntries(Object.entries(injected).reverse()));
+    expect(a.ids).toEqual(b.ids);
+    expect(a.skins.length).toBe(SKINS.length + 1);
+    expect(a.byId['new-skin']).toBe(added);
+    expect(getSkin('removed-skin')).toBe(SKINS_BY_ID.classic);
+  });
+
+  it('reports invalid exports, duplicate IDs and missing hooks with file paths', () => {
+    const path = '../skins/test/skin.ts';
+    expect(() => validateSkin(path, undefined)).toThrow(/test\/skin\.ts.*default export/);
+    expect(() => validateSkin(path, { ...SKINS_BY_ID.classic, drawBlock: undefined })).toThrow(/drawBlock must be a function/);
+    expect(() => validateSkin(path, { ...SKINS_BY_ID.classic, background: { kind: 'linear', angle: 0, stops: ['#FFFFFF'] } })).toThrow(/background.stops/);
+    expect(() => validateSkin(path, { ...SKINS_BY_ID.classic, blocks: { ...SKINS_BY_ID.classic.blocks, blue: {} } })).toThrow(/blocks.blue.faceTop/);
+    expect(() => createSkinRegistry({ ...discoveredModules, [path]: { ...SKINS_BY_ID.classic } })).toThrow(/duplicate id "classic"/);
+    expect(() => createSkinRegistry({ [path]: { ...SKINS_BY_ID.classic, id: 'not-classic' } })).toThrow(/requires.*classic/);
   });
 
   it('keeps the original Classic and Vivid tile colours byte-for-byte', () => {
@@ -64,7 +91,7 @@ describe('Skin registry', () => {
       }
     }
     expect(pickRandomSkin('classic', () => 0)).toBe('vivid');
-    expect(pickRandomSkin('classic', () => 0.999)).toBe('candy');
+    expect(pickRandomSkin('classic', () => 0.999)).toBe(SKIN_IDS.filter((id) => id !== 'classic').slice(-1)[0]);
   });
 });
 

@@ -28,3 +28,6 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# Documentation screenshots / binary assets
+docs/screenshots/
